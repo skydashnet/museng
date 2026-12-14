@@ -1,0 +1,2 @@
+-keep class id.skydash.musevault.data.model.** { *; }
+-keepattributes *Annotation*

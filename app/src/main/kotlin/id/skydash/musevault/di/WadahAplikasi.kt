@@ -1,0 +1,41 @@
+package id.skydash.musevault.di
+
+import android.content.Context
+import id.skydash.musevault.BuildConfig
+import id.skydash.musevault.data.jaringan.PengujiProxySocket
+import id.skydash.musevault.data.keamanan.PenyimpanTerenkripsi
+import id.skydash.musevault.data.pembaruan.PemeriksaPembaruanGithub
+import id.skydash.musevault.data.penyimpanan.GudangAkunLokal
+import id.skydash.musevault.data.sesi.PelacakProsesSesi
+import id.skydash.musevault.domain.usecase.AmatiDaftarAkunUseCase
+import id.skydash.musevault.domain.usecase.CekPembaruanUseCase
+import id.skydash.musevault.domain.usecase.HapusAkunUseCase
+import id.skydash.musevault.domain.usecase.KelolaCadanganUseCase
+import id.skydash.musevault.domain.usecase.KelolaPengaturanUseCase
+import id.skydash.musevault.domain.usecase.KelolaSesiUseCase
+import id.skydash.musevault.domain.usecase.SimpanAkunUseCase
+import id.skydash.musevault.domain.usecase.UjiProxyUseCase
+import id.skydash.musevault.sesi.PeluncurSesiAndroid
+
+class WadahAplikasi(context: Context) {
+    private val konteksAplikasi = context.applicationContext
+    private val penyimpanTerenkripsi = PenyimpanTerenkripsi(konteksAplikasi)
+    val gudangAkunLokal = GudangAkunLokal(penyimpanTerenkripsi)
+    val pelacakProsesSesi = PelacakProsesSesi(konteksAplikasi)
+    private val pengujiProxy = PengujiProxySocket()
+    private val pemeriksaPembaruan = PemeriksaPembaruanGithub(
+        context = konteksAplikasi,
+        pemilikRepo = BuildConfig.GITHUB_PEMILIK,
+        namaRepo = BuildConfig.GITHUB_REPO,
+    )
+
+    val amatiDaftarAkun = AmatiDaftarAkunUseCase(gudangAkunLokal)
+    val simpanAkun = SimpanAkunUseCase(gudangAkunLokal)
+    val hapusAkun = HapusAkunUseCase(gudangAkunLokal, pelacakProsesSesi)
+    val ujiProxy = UjiProxyUseCase(pengujiProxy)
+    val kelolaSesi = KelolaSesiUseCase(gudangAkunLokal, pelacakProsesSesi)
+    val kelolaCadangan = KelolaCadanganUseCase(gudangAkunLokal)
+    val kelolaPengaturan = KelolaPengaturanUseCase(gudangAkunLokal)
+    val cekPembaruan = CekPembaruanUseCase(pemeriksaPembaruan)
+    val peluncurSesi = PeluncurSesiAndroid(konteksAplikasi, kelolaSesi)
+}

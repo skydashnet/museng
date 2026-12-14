@@ -1,0 +1,70 @@
+package id.skydash.musevault.domain.model
+
+import id.skydash.musevault.core.KonstantaMuse
+import id.skydash.musevault.core.WarnaPenandaAkun
+
+enum class JenisProxy(val label: String) {
+    TANPA_PROXY("Langsung"),
+    HTTP("HTTP"),
+    SOCKS5("SOCKS5"),
+}
+
+enum class ModePeramban(val label: String) {
+    MOBILE("Mobile"),
+    DESKTOP("Desktop"),
+}
+
+enum class ModeTema(val label: String) {
+    SISTEM("Ikuti Sistem"),
+    TERANG("Terang"),
+    GELAP("Gelap"),
+}
+
+data class KonfigurasiProxy(
+    val jenis: JenisProxy = JenisProxy.TANPA_PROXY,
+    val host: String = "",
+    val port: Int = 0,
+    val namaPengguna: String = "",
+    val kataSandi: String = "",
+) {
+    val aktif: Boolean
+        get() = jenis != JenisProxy.TANPA_PROXY && host.isNotBlank() && port in 1..65535
+
+    fun ringkasan(): String = when {
+        !aktif -> "Koneksi langsung"
+        namaPengguna.isNotBlank() -> "${jenis.label} (${host}:$port, auth)"
+        else -> "${jenis.label} (${host}:$port)"
+    }
+}
+
+data class AkunMuse(
+    val id: String,
+    val alias: String,
+    val email: String = "",
+    val warnaPenanda: WarnaPenandaAkun = WarnaPenandaAkun.BIRU_CERULEAN,
+    val catatan: String = "",
+    val urlAwal: String = KonstantaMuse.URL_BAWAAN_MUSE,
+    val modePeramban: ModePeramban = ModePeramban.MOBILE,
+    val proxy: KonfigurasiProxy = KonfigurasiProxy(),
+    val dibuatPadaMillis: Long = 0L,
+    val terakhirDibukaMillis: Long = 0L,
+)
+
+data class StatusSesiAktif(
+    val idAkun: String,
+    val indeksSlot: Int,
+    val pid: Int,
+    val namaProses: String,
+    val dibukaPadaMillis: Long,
+)
+
+data class HasilUjiProxy(
+    val berhasil: Boolean,
+    val latensiMillis: Long,
+    val pesan: String,
+)
+
+data class PengaturanAplikasi(
+    val modeTema: ModeTema = ModeTema.SISTEM,
+    val pinAktif: Boolean = false,
+)

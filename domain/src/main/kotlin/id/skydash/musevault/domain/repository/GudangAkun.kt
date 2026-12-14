@@ -1,0 +1,49 @@
+package id.skydash.musevault.domain.repository
+
+import id.skydash.musevault.core.Hasil
+import id.skydash.musevault.domain.model.AkunMuse
+import id.skydash.musevault.domain.model.HasilUjiProxy
+import id.skydash.musevault.domain.model.KonfigurasiProxy
+import id.skydash.musevault.domain.model.ModeTema
+import id.skydash.musevault.domain.model.PengaturanAplikasi
+import id.skydash.musevault.domain.model.StatusSesiAktif
+import kotlinx.coroutines.flow.Flow
+
+interface GudangAkun {
+    fun amatiDaftarAkun(): Flow<List<AkunMuse>>
+    suspend fun ambilSemuaAkun(): Hasil<List<AkunMuse>>
+    suspend fun ambilAkun(idAkun: String): Hasil<AkunMuse>
+    suspend fun simpanAkun(akun: AkunMuse): Hasil<AkunMuse>
+    suspend fun hapusAkun(idAkun: String): Hasil<Unit>
+    suspend fun tandaiTerakhirDibuka(idAkun: String, waktuMillis: Long): Hasil<Unit>
+    suspend fun gantiSemuaAkun(daftarBaru: List<AkunMuse>, gabungDenganYangAda: Boolean): Hasil<Int>
+}
+
+interface PengelolaPengaturan {
+    fun amatiPengaturan(): Flow<PengaturanAplikasi>
+    suspend fun ubahModeTema(modeTema: ModeTema): Hasil<Unit>
+    suspend fun aturPinBaru(pin: String): Hasil<Unit>
+    suspend fun verifikasiPin(pin: String): Hasil<Boolean>
+    suspend fun hapusPin(): Hasil<Unit>
+}
+
+interface PengelolaSesiProses {
+    fun amatiSesiAktif(): Flow<Map<String, StatusSesiAktif>>
+    suspend fun segarkanStatusProses(): Map<String, StatusSesiAktif>
+    suspend fun bukaSesiAkun(idAkun: String): Hasil<Int>
+    suspend fun tidurkanSesiAkun(idAkun: String): Hasil<Unit>
+    suspend fun tidurkanSemuaSesi(): Hasil<Int>
+}
+
+interface PengujiJaringanProxy {
+    suspend fun ujiKoneksi(proxy: KonfigurasiProxy): Hasil<HasilUjiProxy>
+}
+
+interface PengelolaCadangan {
+    suspend fun eksporTerenkripsi(kataSandi: String): Hasil<ByteArray>
+    suspend fun imporTerenkripsi(
+        dataTerenkripsi: ByteArray,
+        kataSandi: String,
+        gabungDenganYangAda: Boolean,
+    ): Hasil<Int>
+}

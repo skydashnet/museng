@@ -1,0 +1,38 @@
+package id.skydash.musevault.sesi
+
+import android.content.Context
+import android.content.Intent
+import id.skydash.musevault.core.Hasil
+import id.skydash.musevault.domain.usecase.KelolaSesiUseCase
+
+class PeluncurSesiAndroid(
+    private val context: Context,
+    private val kelolaSesi: KelolaSesiUseCase,
+) {
+    suspend fun bukaAkunDiSlotTerisolasi(idAkun: String): Hasil<Int> {
+        val hasilSlot = kelolaSesi.bukaSesi(idAkun, System.currentTimeMillis())
+        if (hasilSlot is Hasil.Sukses) {
+            val kelasAktivitas = ambilKelasAktivitasSlot(hasilSlot.data)
+            val intent = Intent(context, kelasAktivitas).apply {
+                putExtra(AktivitasPerambanMuse.KUNCI_ID_AKUN, idAkun)
+                putExtra(AktivitasPerambanMuse.KUNCI_INDEKS_SLOT, hasilSlot.data)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+            }
+            context.startActivity(intent)
+        }
+        return hasilSlot
+    }
+
+    private fun ambilKelasAktivitasSlot(indeksSlot: Int): Class<out AktivitasPerambanMuse> = when (indeksSlot) {
+        0 -> SesiMuseSlot0Activity::class.java
+        1 -> SesiMuseSlot1Activity::class.java
+        2 -> SesiMuseSlot2Activity::class.java
+        3 -> SesiMuseSlot3Activity::class.java
+        4 -> SesiMuseSlot4Activity::class.java
+        5 -> SesiMuseSlot5Activity::class.java
+        6 -> SesiMuseSlot6Activity::class.java
+        7 -> SesiMuseSlot7Activity::class.java
+        8 -> SesiMuseSlot8Activity::class.java
+        else -> SesiMuseSlot9Activity::class.java
+    }
+}

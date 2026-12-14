@@ -1,0 +1,106 @@
+package id.skydash.musevault.data.model
+
+import id.skydash.musevault.core.KonstantaMuse
+import id.skydash.musevault.core.WarnaPenandaAkun
+import id.skydash.musevault.domain.model.AkunMuse
+import id.skydash.musevault.domain.model.JenisProxy
+import id.skydash.musevault.domain.model.KonfigurasiProxy
+import id.skydash.musevault.domain.model.ModePeramban
+import id.skydash.musevault.domain.model.ModeTema
+import id.skydash.musevault.domain.model.PengaturanAplikasi
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class ProxyDto(
+    val jenis: String = JenisProxy.TANPA_PROXY.name,
+    val host: String = "",
+    val port: Int = 0,
+    val namaPengguna: String = "",
+    val kataSandi: String = "",
+)
+
+@Serializable
+data class AkunMuseDto(
+    val id: String,
+    val alias: String,
+    val email: String = "",
+    val warnaPenanda: String = WarnaPenandaAkun.BIRU_CERULEAN.name,
+    val catatan: String = "",
+    val urlAwal: String = KonstantaMuse.URL_BAWAAN_MUSE,
+    val modePeramban: String = ModePeramban.MOBILE.name,
+    val proxy: ProxyDto = ProxyDto(),
+    val dibuatPadaMillis: Long = 0L,
+    val terakhirDibukaMillis: Long = 0L,
+)
+
+@Serializable
+data class BrankasAkunDto(
+    val versi: Int = 1,
+    val daftarAkun: List<AkunMuseDto> = emptyList(),
+)
+
+@Serializable
+data class PengaturanDto(
+    val modeTema: String = ModeTema.SISTEM.name,
+    val pinHash: String? = null,
+    val pinSalt: String? = null,
+)
+
+@Serializable
+data class PenugasanSlotDto(
+    val indeksSlot: Int,
+    val idAkun: String,
+    val dibukaPadaMillis: Long,
+)
+
+@Serializable
+data class PetaSlotDto(
+    val daftarSlot: List<PenugasanSlotDto> = emptyList(),
+)
+
+fun ProxyDto.toDomain(): KonfigurasiProxy = KonfigurasiProxy(
+    jenis = runCatching { JenisProxy.valueOf(jenis) }.getOrDefault(JenisProxy.TANPA_PROXY),
+    host = host,
+    port = port,
+    namaPengguna = namaPengguna,
+    kataSandi = kataSandi,
+)
+
+fun KonfigurasiProxy.toDto(): ProxyDto = ProxyDto(
+    jenis = jenis.name,
+    host = host,
+    port = port,
+    namaPengguna = namaPengguna,
+    kataSandi = kataSandi,
+)
+
+fun AkunMuseDto.toDomain(): AkunMuse = AkunMuse(
+    id = id,
+    alias = alias,
+    email = email,
+    warnaPenanda = runCatching { WarnaPenandaAkun.valueOf(warnaPenanda) }.getOrDefault(WarnaPenandaAkun.BIRU_CERULEAN),
+    catatan = catatan,
+    urlAwal = KonstantaMuse.normalisasiUrlAwal(urlAwal),
+    modePeramban = runCatching { ModePeramban.valueOf(modePeramban) }.getOrDefault(ModePeramban.MOBILE),
+    proxy = proxy.toDomain(),
+    dibuatPadaMillis = dibuatPadaMillis,
+    terakhirDibukaMillis = terakhirDibukaMillis,
+)
+
+fun AkunMuse.toDto(): AkunMuseDto = AkunMuseDto(
+    id = id,
+    alias = alias,
+    email = email,
+    warnaPenanda = warnaPenanda.name,
+    catatan = catatan,
+    urlAwal = urlAwal,
+    modePeramban = modePeramban.name,
+    proxy = proxy.toDto(),
+    dibuatPadaMillis = dibuatPadaMillis,
+    terakhirDibukaMillis = terakhirDibukaMillis,
+)
+
+fun PengaturanDto.toDomain(): PengaturanAplikasi = PengaturanAplikasi(
+    modeTema = runCatching { ModeTema.valueOf(modeTema) }.getOrDefault(ModeTema.SISTEM),
+    pinAktif = !pinHash.isNullOrBlank() && !pinSalt.isNullOrBlank(),
+)
