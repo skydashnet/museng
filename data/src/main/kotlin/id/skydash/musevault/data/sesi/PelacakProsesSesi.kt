@@ -11,6 +11,7 @@ import id.skydash.musevault.data.model.PetaSlotDto
 import id.skydash.musevault.domain.model.StatusSesiAktif
 import id.skydash.musevault.domain.repository.PengelolaSesiProses
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -66,7 +67,10 @@ class PelacakProsesSesi(
                 // Jika semua 10 slot penuh, matikan proses paling lama agar direktori WebView baru bisa diinisialisasi bersih.
                 val terlama = daftarSlot.minByOrNull { it.dibukaPadaMillis }
                     ?: error("Tidak ada slot tersedia")
-                prosesAktif[terlama.indeksSlot]?.let { Process.killProcess(it.pid) }
+                prosesAktif[terlama.indeksSlot]?.let {
+                    Process.killProcess(it.pid)
+                    delay(150)
+                }
                 daftarSlot.removeAll { it.indeksSlot == terlama.indeksSlot }
                 terlama.indeksSlot
             }
@@ -118,6 +122,27 @@ class PelacakProsesSesi(
         }.fold(
             onSuccess = { Hasil.Sukses(it) },
             onFailure = { Hasil.Gagal(KesalahanAplikasi.Penyimpanan("Gagal menidurkan seluruh sesi.")) },
+        )
+    }
+
+    override suspend fun resetCookieAkun(idAkun: String): Hasil<Unit> = mutex.withLock {
+        runCatching {
+            val prosesAktif = ambilProsesSlotBerjalan()
+            val daftarSlot = bacaPetaSlot()
+            val target = daftarSlot.firstOrNull { it.idAkun == idAkun }
+            if (target != null) {
+                prosesAktif[target.indeksSlot]?.let { Process.killProcess(it.pid) }
+                simpanPetaSlot(daftarSlot.filterNot { it.idAkun == idAkun })
+            }
+            val suffix = KonstantaMuse.buatSuffixDirektori(idAkun)
+            withContext(Dispatchers.IO) {
+                File(context.dataDir, "app_webview_$suffix").deleteRecursively()
+                File(context.cacheDir, "WebView/$suffix").deleteRecursively()
+            }
+            _sesiAktif.value = hitungStatusLive(bacaPetaSlot(), ambilProsesSlotBerjalan())
+        }.fold(
+            onSuccess = { Hasil.Sukses(Unit) },
+            onFailure = { Hasil.Gagal(KesalahanAplikasi.Penyimpanan("Gagal mereset cookie sesi: ${it.message}")) },
         )
     }
 

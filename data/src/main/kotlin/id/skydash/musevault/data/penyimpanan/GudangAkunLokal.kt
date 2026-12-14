@@ -83,6 +83,7 @@ class GudangAkunLokal(
                 akun.copy(
                     dibuatPadaMillis = if (lama.dibuatPadaMillis > 0L) lama.dibuatPadaMillis else sekarang,
                     terakhirDibukaMillis = lama.terakhirDibukaMillis,
+                    jumlahDibuka = lama.jumlahDibuka,
                 ).also { daftarSaatIni[indeksAda] = it }
             } else {
                 val idBaru = akun.id.ifBlank { UUID.randomUUID().toString() }
@@ -112,7 +113,11 @@ class GudangAkunLokal(
     override suspend fun tandaiTerakhirDibuka(idAkun: String, waktuMillis: Long): Hasil<Unit> = mutexAkun.withLock {
         runCatching {
             val daftarBaru = bacaDaftarMentah().map {
-                if (it.id == idAkun) it.copy(terakhirDibukaMillis = waktuMillis) else it
+                if (it.id == idAkun) {
+                    it.copy(terakhirDibukaMillis = waktuMillis, jumlahDibuka = it.jumlahDibuka + 1)
+                } else {
+                    it
+                }
             }
             simpanDaftarMentah(daftarBaru)
         }.fold(

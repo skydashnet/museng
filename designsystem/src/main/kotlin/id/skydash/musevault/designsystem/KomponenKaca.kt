@@ -283,3 +283,33 @@ fun AvatarInisialAkun(
         }
     }
 }
+
+@Composable
+fun TombolBulatHeader(
+    ikon: ImageVector,
+    deskripsi: String,
+    saatKlik: () -> Unit,
+    modifier: Modifier = Modifier,
+    warnaIkon: Color? = null,
+) {
+    val token = LocalTokenMuse.current
+    Surface(
+        onClick = saatKlik,
+        modifier = modifier.size(44.dp),
+        shape = CircleShape,
+        color = token.kartuUtama,
+        border = BorderStroke(1.dp, token.batasHalus),
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = ikon,
+                contentDescription = deskripsi,
+                tint = warnaIkon ?: token.teksUtama,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+

@@ -14,6 +14,7 @@ import id.skydash.musevault.domain.repository.GudangAkun
 import id.skydash.musevault.domain.repository.PengelolaCadangan
 import id.skydash.musevault.domain.repository.PengelolaPengaturan
 import id.skydash.musevault.domain.repository.PengelolaSesiProses
+import id.skydash.musevault.domain.repository.PengelolaTelemetri
 import id.skydash.musevault.domain.repository.PengujiJaringanProxy
 import kotlinx.coroutines.flow.Flow
 
@@ -53,6 +54,7 @@ class UjiProxyUseCase(
 class KelolaSesiUseCase(
     private val gudangAkun: GudangAkun,
     private val pengelolaSesiProses: PengelolaSesiProses,
+    private val pengelolaTelemetri: PengelolaTelemetri? = null,
 ) {
     fun amatiSesiAktif(): Flow<Map<String, StatusSesiAktif>> = pengelolaSesiProses.amatiSesiAktif()
 
@@ -62,6 +64,7 @@ class KelolaSesiUseCase(
         val hasilSlot = pengelolaSesiProses.bukaSesiAkun(idAkun)
         if (hasilSlot is Hasil.Sukses) {
             gudangAkun.tandaiTerakhirDibuka(idAkun, waktuMillis)
+            pengelolaTelemetri?.catatPembukaanSesi()
         }
         return hasilSlot
     }
@@ -69,6 +72,8 @@ class KelolaSesiUseCase(
     suspend fun tidurkanSesi(idAkun: String): Hasil<Unit> = pengelolaSesiProses.tidurkanSesiAkun(idAkun)
 
     suspend fun tidurkanSemua(): Hasil<Int> = pengelolaSesiProses.tidurkanSemuaSesi()
+
+    suspend fun resetCookie(idAkun: String): Hasil<Unit> = pengelolaSesiProses.resetCookieAkun(idAkun)
 }
 
 class KelolaCadanganUseCase(

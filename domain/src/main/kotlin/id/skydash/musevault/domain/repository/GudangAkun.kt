@@ -2,11 +2,13 @@ package id.skydash.musevault.domain.repository
 
 import id.skydash.musevault.core.Hasil
 import id.skydash.musevault.domain.model.AkunMuse
+import id.skydash.musevault.domain.model.AktivitasHarian
 import id.skydash.musevault.domain.model.HasilUjiProxy
 import id.skydash.musevault.domain.model.KonfigurasiProxy
 import id.skydash.musevault.domain.model.ModeTema
 import id.skydash.musevault.domain.model.PengaturanAplikasi
 import id.skydash.musevault.domain.model.StatusSesiAktif
+import id.skydash.musevault.domain.model.TelemetriSistem
 import kotlinx.coroutines.flow.Flow
 
 interface GudangAkun {
@@ -33,6 +35,13 @@ interface PengelolaSesiProses {
     suspend fun bukaSesiAkun(idAkun: String): Hasil<Int>
     suspend fun tidurkanSesiAkun(idAkun: String): Hasil<Unit>
     suspend fun tidurkanSemuaSesi(): Hasil<Int>
+    suspend fun resetCookieAkun(idAkun: String): Hasil<Unit>
+}
+
+interface PengelolaTelemetri {
+    fun amatiRiwayat7Hari(): Flow<List<AktivitasHarian>>
+    suspend fun catatPembukaanSesi()
+    suspend fun ukurTelemetriDanPing(): TelemetriSistem
 }
 
 interface PengujiJaringanProxy {

@@ -2,6 +2,7 @@ package id.skydash.musevault.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -10,16 +11,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Lock
@@ -28,13 +27,8 @@ import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -47,14 +41,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.skydash.musevault.BuildConfig
 import id.skydash.musevault.core.Hasil
 import id.skydash.musevault.designsystem.KartuPermukaan
 import id.skydash.musevault.designsystem.LocalTokenMuse
+import id.skydash.musevault.designsystem.TombolBulatHeader
 import id.skydash.musevault.designsystem.TombolSekunderMuse
 import id.skydash.musevault.designsystem.TombolUtamaMuse
 import id.skydash.musevault.domain.model.ModeTema
@@ -68,11 +65,11 @@ import kotlinx.coroutines.launch
 fun LayarPengaturan(
     viewModel: PengaturanViewModel,
     pembaruanViewModel: PembaruanViewModel,
-    saatKembali: () -> Unit,
+    saatTambahAkun: () -> Unit,
+    saatTampilkanPesan: (String) -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val statePembaruan by pembaruanViewModel.uiState.collectAsStateWithLifecycle()
-    val snackbarHostState = remember { SnackbarHostState() }
     val konteks = LocalContext.current
     val scope = rememberCoroutineScope()
     val token = LocalTokenMuse.current
@@ -92,9 +89,9 @@ fun LayarPengaturan(
                 runCatching {
                     konteks.contentResolver.openOutputStream(uri)?.use { it.write(data) }
                 }.onSuccess {
-                    snackbarHostState.showSnackbar("Cadangan terenkripsi berhasil disimpan.")
+                    saatTampilkanPesan("Cadangan terenkripsi berhasil disimpan.")
                 }.onFailure {
-                    snackbarHostState.showSnackbar("Gagal menulis file cadangan.")
+                    saatTampilkanPesan("Gagal menulis file cadangan.")
                 }
                 byteCadanganEkspor = null
             }
@@ -113,56 +110,55 @@ fun LayarPengaturan(
                     dialogImporTerbuka = true
                 }
             }.onFailure {
-                scope.launch { snackbarHostState.showSnackbar("Gagal membaca file cadangan.") }
+                saatTampilkanPesan("Gagal membaca file cadangan.")
             }
         }
     }
 
     LaunchedEffect(Unit) {
         viewModel.efek.collect { pesan ->
-            snackbarHostState.showSnackbar(pesan)
+            saatTampilkanPesan(pesan)
         }
     }
 
-    Scaffold(
-        containerColor = token.latarUtama,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-    ) { paddingDalam ->
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(token.latarUtama)
+            .statusBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(top = 14.dp, bottom = 104.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Pengaturan",
+                style = MaterialTheme.typography.headlineSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 26.sp,
+                ),
+                color = token.teksUtama,
+            )
+            TombolBulatHeader(
+                ikon = Icons.Rounded.Add,
+                deskripsi = "Tambah akun baru",
+                warnaIkon = token.aksenUtama,
+                saatKlik = saatTambahAkun,
+            )
+        }
+
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(bottom = paddingDalam.calculateBottomPadding()),
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                IconButton(onClick = saatKembali, modifier = Modifier.size(48.dp)) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Kembali ke beranda",
-                        tint = token.teksUtama,
-                    )
-                }
-                Text(
-                    text = "Pengaturan",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = token.teksUtama,
-                )
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
                 KartuPermukaan(jarakDalam = PaddingValues(16.dp)) {
                     Text(
                         text = "Tampilan Tema",
@@ -350,10 +346,9 @@ fun LayarPengaturan(
                         color = token.teksSekunder,
                     )
                 }
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(4.dp))
             }
         }
-    }
 
     if (dialogPinTerbuka) {
         var pinBaru by remember { mutableStateOf("") }
@@ -424,7 +419,7 @@ fun LayarPengaturan(
                                     byteCadanganEkspor = hasil.data
                                     peluncurBuatDokumen.launch("muse-vault-cadangan.musebak")
                                 }
-                                is Hasil.Gagal -> snackbarHostState.showSnackbar(hasil.kesalahan.pesan)
+                                is Hasil.Gagal -> saatTampilkanPesan(hasil.kesalahan.pesan)
                             }
                         }
                     },

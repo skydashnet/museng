@@ -4,12 +4,26 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
+
+    <uses-feature
+        android:name="android.hardware.microphone"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
 
     <application
         android:name=".MuseApplication"
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher_muse"
         android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:roundIcon="@drawable/ic_launcher_muse"
         android:supportsRtl="true"
         android:theme="@style/Theme.MuseVault"
@@ -17,6 +31,7 @@
 
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode"
             android:exported="true"
             android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">
@@ -28,7 +43,7 @@
 
         <activity
             android:name=".sesi.SesiMuseSlot0Activity"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode"
             android:exported="false"
             android:launchMode="singleTask"
             android:process=":sesi_0"
@@ -36,7 +51,7 @@
 
         <activity
             android:name=".sesi.SesiMuseSlot1Activity"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode"
             android:exported="false"
             android:launchMode="singleTask"
             android:process=":sesi_1"
@@ -44,7 +59,7 @@
 
         <activity
             android:name=".sesi.SesiMuseSlot2Activity"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode"
             android:exported="false"
             android:launchMode="singleTask"
             android:process=":sesi_2"
@@ -52,7 +67,7 @@
 
         <activity
             android:name=".sesi.SesiMuseSlot3Activity"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode"
             android:exported="false"
             android:launchMode="singleTask"
             android:process=":sesi_3"
@@ -60,7 +75,7 @@
 
         <activity
             android:name=".sesi.SesiMuseSlot4Activity"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode"
             android:exported="false"
             android:launchMode="singleTask"
             android:process=":sesi_4"
@@ -68,7 +83,7 @@
 
         <activity
             android:name=".sesi.SesiMuseSlot5Activity"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode"
             android:exported="false"
             android:launchMode="singleTask"
             android:process=":sesi_5"
@@ -76,7 +91,7 @@
 
         <activity
             android:name=".sesi.SesiMuseSlot6Activity"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode"
             android:exported="false"
             android:launchMode="singleTask"
             android:process=":sesi_6"
@@ -84,7 +99,7 @@
 
         <activity
             android:name=".sesi.SesiMuseSlot7Activity"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode"
             android:exported="false"
             android:launchMode="singleTask"
             android:process=":sesi_7"
@@ -92,7 +107,7 @@
 
         <activity
             android:name=".sesi.SesiMuseSlot8Activity"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode"
             android:exported="false"
             android:launchMode="singleTask"
             android:process=":sesi_8"
@@ -100,7 +115,7 @@
 
         <activity
             android:name=".sesi.SesiMuseSlot9Activity"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode"
             android:exported="false"
             android:launchMode="singleTask"
             android:process=":sesi_9"

@@ -31,6 +31,7 @@ data class AkunMuseDto(
     val proxy: ProxyDto = ProxyDto(),
     val dibuatPadaMillis: Long = 0L,
     val terakhirDibukaMillis: Long = 0L,
+    val jumlahDibuka: Int = 0,
 )
 
 @Serializable
@@ -85,6 +86,7 @@ fun AkunMuseDto.toDomain(): AkunMuse = AkunMuse(
     proxy = proxy.toDomain(),
     dibuatPadaMillis = dibuatPadaMillis,
     terakhirDibukaMillis = terakhirDibukaMillis,
+    jumlahDibuka = jumlahDibuka,
 )
 
 fun AkunMuse.toDto(): AkunMuseDto = AkunMuseDto(
@@ -98,6 +100,7 @@ fun AkunMuse.toDto(): AkunMuseDto = AkunMuseDto(
     proxy = proxy.toDto(),
     dibuatPadaMillis = dibuatPadaMillis,
     terakhirDibukaMillis = terakhirDibukaMillis,
+    jumlahDibuka = jumlahDibuka,
 )
 
 fun PengaturanDto.toDomain(): PengaturanAplikasi = PengaturanAplikasi(

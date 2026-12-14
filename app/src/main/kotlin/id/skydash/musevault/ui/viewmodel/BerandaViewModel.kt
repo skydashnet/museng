@@ -7,6 +7,7 @@ import id.skydash.musevault.core.Hasil
 import id.skydash.musevault.di.WadahAplikasi
 import id.skydash.musevault.domain.model.AkunMuse
 import id.skydash.musevault.domain.model.StatusSesiAktif
+import id.skydash.musevault.domain.model.TelemetriSistem
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -20,17 +21,20 @@ import kotlinx.coroutines.launch
 
 enum class FilterBeranda(val label: String) {
     SEMUA("Semua"),
-    AKTIF("Sesi Hangat"),
-    BERPROXY("Pakai Proxy"),
+    AKTIF("Aktif"),
+    BARU("Baru"),
 }
 
 data class BerandaUiState(
     val sedangMemuat: Boolean = true,
+    val sedangMenyegarkan: Boolean = false,
     val semuaAkun: List<AkunMuse> = emptyList(),
     val akunTersaring: List<AkunMuse> = emptyList(),
     val sesiAktif: Map<String, StatusSesiAktif> = emptyMap(),
-    val kueriCari: String = "",
+    val telemetri: TelemetriSistem = TelemetriSistem(),
     val filterAktif: FilterBeranda = FilterBeranda.SEMUA,
+    val jumlahAktif: Int = 0,
+    val jumlahBaru: Int = 0,
     val pesanKesalahan: String? = null,
 )
 
@@ -38,10 +42,11 @@ class BerandaViewModel(
     private val wadah: WadahAplikasi,
 ) : ViewModel() {
 
-    private val kueriCari = MutableStateFlow("")
     private val filterAktif = MutableStateFlow(FilterBeranda.SEMUA)
+    private val telemetri = MutableStateFlow(TelemetriSistem())
     private val kesalahanMuat = MutableStateFlow<String?>(null)
     private val sudahMuatAwal = MutableStateFlow(false)
+    private val sedangMenyegarkan = MutableStateFlow(false)
 
     private val _efek = MutableSharedFlow<String>()
     val efek: SharedFlow<String> = _efek.asSharedFlow()
@@ -49,29 +54,31 @@ class BerandaViewModel(
     val uiState: StateFlow<BerandaUiState> = combine(
         wadah.amatiDaftarAkun(),
         wadah.kelolaSesi.amatiSesiAktif(),
-        kueriCari,
         filterAktif,
-        combine(kesalahanMuat, sudahMuatAwal) { err, loaded -> err to loaded },
-    ) { daftarAkun, petaSesi, kueri, filter, (err, loaded) ->
+        telemetri,
+        combine(kesalahanMuat, sudahMuatAwal, sedangMenyegarkan) { err, loaded, refresh ->
+            Triple(err, loaded, refresh)
+        },
+    ) { daftarAkun, petaSesi, filter, dataTelemetri, (err, loaded, refresh) ->
+        val jumlahAktif = daftarAkun.count { petaSesi.containsKey(it.id) }
+        val jumlahBaru = daftarAkun.count { it.jumlahDibuka == 0 }
         val tersaring = daftarAkun.filter { akun ->
-            val cocokKueri = kueri.isBlank() ||
-                akun.alias.contains(kueri, ignoreCase = true) ||
-                akun.email.contains(kueri, ignoreCase = true) ||
-                akun.catatan.contains(kueri, ignoreCase = true)
-            val cocokFilter = when (filter) {
+            when (filter) {
                 FilterBeranda.SEMUA -> true
                 FilterBeranda.AKTIF -> petaSesi.containsKey(akun.id)
-                FilterBeranda.BERPROXY -> akun.proxy.aktif
+                FilterBeranda.BARU -> akun.jumlahDibuka == 0
             }
-            cocokKueri && cocokFilter
         }
         BerandaUiState(
             sedangMemuat = !loaded,
+            sedangMenyegarkan = refresh,
             semuaAkun = daftarAkun,
             akunTersaring = tersaring,
             sesiAktif = petaSesi,
-            kueriCari = kueri,
+            telemetri = dataTelemetri,
             filterAktif = filter,
+            jumlahAktif = jumlahAktif,
+            jumlahBaru = jumlahBaru,
             pesanKesalahan = err,
         )
     }.catch { error ->
@@ -93,10 +100,12 @@ class BerandaViewModel(
 
     fun muatUlang() {
         viewModelScope.launch {
+            sedangMenyegarkan.value = true
             kesalahanMuat.value = null
             when (val hasil = wadah.gudangAkunLokal.ambilSemuaAkun()) {
                 is Hasil.Sukses -> {
                     wadah.kelolaSesi.segarkanStatus()
+                    telemetri.value = wadah.pengelolaTelemetri.ukurTelemetriDanPing()
                     sudahMuatAwal.value = true
                 }
                 is Hasil.Gagal -> {
@@ -104,17 +113,15 @@ class BerandaViewModel(
                     sudahMuatAwal.value = true
                 }
             }
+            sedangMenyegarkan.value = false
         }
     }
 
     fun segarkanStatusSesi() {
         viewModelScope.launch {
             wadah.kelolaSesi.segarkanStatus()
+            telemetri.value = wadah.pengelolaTelemetri.ukurTelemetriDanPing()
         }
-    }
-
-    fun ubahKueriCari(teks: String) {
-        kueriCari.value = teks
     }
 
     fun pilihFilter(filter: FilterBeranda) {

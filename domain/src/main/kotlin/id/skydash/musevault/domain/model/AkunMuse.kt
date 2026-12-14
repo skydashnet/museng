@@ -48,6 +48,23 @@ data class AkunMuse(
     val proxy: KonfigurasiProxy = KonfigurasiProxy(),
     val dibuatPadaMillis: Long = 0L,
     val terakhirDibukaMillis: Long = 0L,
+    val jumlahDibuka: Int = 0,
+)
+
+data class TelemetriSistem(
+    val latensiMuseMs: Long? = null,
+    val terhubungKeMuse: Boolean = false,
+    val terakhirDicekJam: String = "--:--:--",
+    val persenRamPerangkat: Int = 0,
+    val ramTerpakaiAppMb: Float = 0f,
+    val ramHeapAppMb: Int = 0,
+    val ramHeapMaksMb: Int = 0,
+)
+
+data class AktivitasHarian(
+    val tanggalIso: String,
+    val labelHari: String,
+    val jumlahSesi: Int,
 )
 
 data class StatusSesiAktif(

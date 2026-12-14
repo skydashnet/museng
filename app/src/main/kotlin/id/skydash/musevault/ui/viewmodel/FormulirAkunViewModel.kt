@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import id.skydash.musevault.core.Hasil
 import id.skydash.musevault.core.KonstantaMuse
+import id.skydash.musevault.core.PenguraiUrlProxy
 import id.skydash.musevault.core.WarnaPenandaAkun
 import id.skydash.musevault.di.WadahAplikasi
 import id.skydash.musevault.domain.model.AkunMuse
@@ -106,6 +107,33 @@ class FormulirAkunViewModel(
 
     fun ubahPenggunaProxy(v: String) = _uiState.update { it.copy(penggunaProxy = v, hasilUjiProxy = null) }
     fun ubahSandiProxy(v: String) = _uiState.update { it.copy(sandiProxy = v, hasilUjiProxy = null) }
+
+    fun tempelUrlProxy(teks: String): Boolean {
+        val hasil = PenguraiUrlProxy.urai(teks)
+        if (hasil == null) {
+            _uiState.update {
+                it.copy(
+                    hasilUjiProxy = "Format URL proxy tidak dikenali. Gunakan http://user:pass@host:port atau host:port:user:pass.",
+                    ujiProxySukses = false,
+                )
+            }
+            return false
+        }
+        val jenis = if (hasil.jenisNama == "SOCKS5") JenisProxy.SOCKS5 else JenisProxy.HTTP
+        _uiState.update {
+            it.copy(
+                jenisProxy = jenis,
+                hostProxy = hasil.host,
+                portProxy = hasil.port.toString(),
+                penggunaProxy = hasil.namaPengguna,
+                sandiProxy = hasil.kataSandi,
+                hasilUjiProxy = "Konfigurasi ${jenis.label} diisi otomatis (${hasil.host}:${hasil.port}).",
+                ujiProxySukses = true,
+                pesanKesalahan = null,
+            )
+        }
+        return true
+    }
 
     fun ujiKoneksiProxy() {
         val state = _uiState.value

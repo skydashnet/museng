@@ -1,15 +1,22 @@
 package id.skydash.musevault.sesi
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Message
 import android.os.Process
+import android.util.Base64
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.HttpAuthHandler
+import android.webkit.JavascriptInterface
+import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -43,7 +50,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bedtime
@@ -54,6 +60,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -81,7 +88,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
 import androidx.webkit.WebViewFeature
@@ -89,37 +98,80 @@ import id.skydash.musevault.MainActivity
 import id.skydash.musevault.MuseApplication
 import id.skydash.musevault.core.Hasil
 import id.skydash.musevault.core.KonstantaMuse
+import id.skydash.musevault.core.PemilihMimeWeb
+import id.skydash.musevault.data.jaringan.JembatanProxyLokal
 import id.skydash.musevault.designsystem.AvatarInisialAkun
 import id.skydash.musevault.designsystem.BilahKacaMengambang
 import id.skydash.musevault.designsystem.ChipStatusMuse
 import id.skydash.musevault.designsystem.LocalTokenMuse
 import id.skydash.musevault.designsystem.TemaMuseVault
+import id.skydash.musevault.designsystem.TombolUtamaMuse
 import id.skydash.musevault.domain.model.AkunMuse
 import id.skydash.musevault.domain.model.JenisProxy
 import id.skydash.musevault.domain.model.KonfigurasiProxy
 import id.skydash.musevault.domain.model.ModePeramban
 import id.skydash.musevault.domain.model.ModeTema
+import id.skydash.musevault.domain.model.PengaturanAplikasi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
 import java.util.concurrent.Executor
 
 private object PenjagaProsesWebView {
     var idAkunTerpasang: String? = null
 }
 
+private data class PermintaanUnduhanTertunda(
+    val url: String,
+    val userAgent: String,
+    val contentDisposition: String?,
+    val mimeType: String?,
+)
+
 abstract class AktivitasPerambanMuse : ComponentActivity() {
 
     private var panggilanUploadFile: ValueCallback<Array<Uri>>? = null
     private var webViewUtama: WebView? = null
     private var webViewPopup: WebView? = null
+    private var izinWebTertunda: PermissionRequest? = null
+    private var unduhanTertunda: PermintaanUnduhanTertunda? = null
+    private var idAkunAktif: String? = null
+    private var jembatanProxy: JembatanProxyLokal? = null
 
     private val peluncurPilihFile = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) { hasil ->
-        val uris = WebChromeClient.FileChooserParams.parseResult(hasil.resultCode, hasil.data)
+        val uris = PengelolaFileWebAndroid.ekstrakUriHasilPilihFile(hasil.resultCode, hasil.data)
         panggilanUploadFile?.onReceiveValue(uris)
         panggilanUploadFile = null
+    }
+
+    private val peluncurIzinMediaWeb = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { hasilIzin ->
+        val permintaan = izinWebTertunda
+        izinWebTertunda = null
+        if (permintaan != null) {
+            val diizinkan = hasilIzin.values.any { it }
+            if (diizinkan) {
+                permintaan.grant(permintaan.resources)
+            } else {
+                permintaan.deny()
+            }
+        }
+    }
+
+    private val peluncurIzinSimpanLama = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { diberikan ->
+        val req = unduhanTertunda
+        unduhanTertunda = null
+        if (diberikan && req != null) {
+            prosesUnduhanJaringan(req.url, req.userAgent, req.contentDisposition, req.mimeType)
+        } else if (req != null) {
+            Toast.makeText(this, "Izin penyimpanan ditolak", Toast.LENGTH_SHORT).show()
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -131,6 +183,7 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
             finish()
             return
         }
+        idAkunAktif = idAkun
 
         // WebView.setDataDirectorySuffix harus dipanggil tepat satu kali per proses sebelum instance WebView pertama dibuat.
         val terpasangSebelumnya = PenjagaProsesWebView.idAkunTerpasang
@@ -150,7 +203,7 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
 
         setContent {
             val pengaturan by wadah.kelolaPengaturan.amati().collectAsStateWithLifecycle(
-                initialValue = id.skydash.musevault.domain.model.PengaturanAplikasi(),
+                initialValue = PengaturanAplikasi(),
             )
             val sistemGelap = isSystemInDarkTheme()
             val temaGelap = when (pengaturan.modeTema) {
@@ -167,6 +220,22 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val id = idAkunAktif ?: return
+        val wadah = (application as MuseApplication).wadah
+        lifecycleScope.launch {
+            if (wadah.gudangAkunLokal.ambilAkun(id) is Hasil.Gagal) {
+                finishAndRemoveTask()
+            }
+        }
+    }
+
+    override fun onPause() {
+        CookieManager.getInstance().flush()
+        super.onPause()
     }
 
     private fun restartProsesUntukAkun(idAkun: String, indeksSlot: Int) {
@@ -202,6 +271,7 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
         var lembarPindahAkun by remember { mutableStateOf(false) }
         var tampilPopupOAuth by remember { mutableStateOf(false) }
         var pesanProxy by remember { mutableStateOf<String?>(null) }
+        var kunciUlangRenderer by remember { mutableIntStateOf(0) }
 
         LaunchedEffect(idAkun) {
             statusMuatData = true
@@ -276,7 +346,7 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                                     color = token.merahTeks,
                                 )
                                 Spacer(modifier = Modifier.height(14.dp))
-                                id.skydash.musevault.designsystem.TombolUtamaMuse(
+                                TombolUtamaMuse(
                                     teks = "Kembali ke Brankas",
                                     saatKlik = ::kembaliKeBrankas,
                                 )
@@ -286,45 +356,59 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
 
                     proxySiap -> {
                         val akun = akunAktif!!
-                        AndroidView(
-                            modifier = Modifier.fillMaxSize(),
-                            factory = { ctx ->
-                                buatWebViewTerisolasi(
-                                    konteks = ctx,
-                                    akun = akun,
-                                    awalDesktop = modeDesktop,
-                                    saatProgress = { p ->
-                                        progressHalaman = p
-                                        sedangMemuatHalaman = p in 1..99
-                                    },
-                                    saatPopupOAuth = { popupView ->
-                                        webViewPopup = popupView
-                                        tampilPopupOAuth = true
-                                    },
-                                    saatTutupPopupOAuth = {
-                                        tampilPopupOAuth = false
-                                        webViewPopup?.destroy()
-                                        webViewPopup = null
-                                    },
-                                ).also { wv ->
-                                    webViewUtama = wv
-                                    wv.loadUrl(akun.urlAwal)
-                                }
-                            },
-                            update = { wv ->
-                                val uaTarget = if (modeDesktop) KonstantaMuse.USER_AGENT_DESKTOP else null
-                                if (wv.settings.userAgentString != uaTarget && uaTarget != null) {
-                                    wv.settings.userAgentString = uaTarget
-                                    wv.settings.useWideViewPort = true
-                                    wv.settings.loadWithOverviewMode = true
-                                } else if (!modeDesktop) {
-                                    val uaDefault = WebSettings.getDefaultUserAgent(wv.context)
-                                    if (wv.settings.userAgentString != uaDefault) {
-                                        wv.settings.userAgentString = uaDefault
+                        androidx.compose.runtime.key(kunciUlangRenderer) {
+                            AndroidView(
+                                modifier = Modifier.fillMaxSize(),
+                                factory = { ctx ->
+                                    buatWebViewTerisolasi(
+                                        konteks = ctx,
+                                        akun = akun,
+                                        awalDesktop = modeDesktop,
+                                        saatProgress = { p ->
+                                            progressHalaman = p
+                                            sedangMemuatHalaman = p in 1..99
+                                        },
+                                        saatPopupOAuth = { popupView ->
+                                            webViewPopup = popupView
+                                            tampilPopupOAuth = true
+                                        },
+                                        saatTutupPopupOAuth = {
+                                            tampilPopupOAuth = false
+                                            webViewPopup?.destroy()
+                                            webViewPopup = null
+                                        },
+                                        saatRendererMati = {
+                                            Toast.makeText(
+                                                this@AktivitasPerambanMuse,
+                                                "Proses WebView dimuat ulang otomatis.",
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                            kunciUlangRenderer++
+                                        },
+                                    ).also { wv ->
+                                        webViewUtama = wv
+                                        if (akun.proxy.aktif) {
+                                            wv.loadUrl(akun.urlAwal, mapOf("Accept-Language" to "en-US,en;q=0.9"))
+                                        } else {
+                                            wv.loadUrl(akun.urlAwal)
+                                        }
                                     }
-                                }
-                            },
-                        )
+                                },
+                                update = { wv ->
+                                    val uaTarget = if (modeDesktop) KonstantaMuse.USER_AGENT_DESKTOP else null
+                                    if (uaTarget != null && wv.settings.userAgentString != uaTarget) {
+                                        wv.settings.userAgentString = uaTarget
+                                        wv.settings.useWideViewPort = true
+                                        wv.settings.loadWithOverviewMode = true
+                                    } else if (uaTarget == null) {
+                                        val uaDefault = WebSettings.getDefaultUserAgent(wv.context)
+                                        if (wv.settings.userAgentString != uaDefault) {
+                                            wv.settings.userAgentString = uaDefault
+                                        }
+                                    }
+                                },
+                            )
+                        }
 
                         if (sedangMemuatHalaman) {
                             LinearProgressIndicator(
@@ -395,6 +479,35 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                                             imageVector = Icons.Rounded.SwapHoriz,
                                             contentDescription = "Pindah ke akun lain",
                                             tint = token.teksUtama,
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            bilahDiperluas = false
+                                            android.webkit.WebStorage.getInstance().deleteAllData()
+                                            CookieManager.getInstance().removeAllCookies {
+                                                CookieManager.getInstance().flush()
+                                                if (akun.proxy.aktif) {
+                                                    webViewUtama?.loadUrl(
+                                                        akun.urlAwal,
+                                                        mapOf("Accept-Language" to "en-US,en;q=0.9"),
+                                                    )
+                                                } else {
+                                                    webViewUtama?.loadUrl(akun.urlAwal)
+                                                }
+                                                Toast.makeText(
+                                                    this@AktivitasPerambanMuse,
+                                                    "Cookie sesi dibersihkan dan dimuat ulang.",
+                                                    Toast.LENGTH_SHORT,
+                                                ).show()
+                                            }
+                                        },
+                                        modifier = Modifier.size(44.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.RestartAlt,
+                                            contentDescription = "Reset cookie sesi ini",
+                                            tint = token.amberTeks,
                                         )
                                     }
                                     IconButton(
@@ -595,6 +708,7 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
         saatProgress: (Int) -> Unit,
         saatPopupOAuth: (WebView) -> Unit,
         saatTutupPopupOAuth: () -> Unit,
+        saatRendererMati: () -> Unit,
     ): WebView {
         return WebView(konteks).apply {
             layoutParams = ViewGroup.LayoutParams(
@@ -607,7 +721,10 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
+                @Suppress("DEPRECATION")
                 databaseEnabled = true
+                @Suppress("DEPRECATION")
+                setGeolocationEnabled(false)
                 allowFileAccess = false
                 allowContentAccess = true
                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
@@ -622,6 +739,12 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                 }
             }
 
+            addJavascriptInterface(JembatanUnduhBlob(), "MuseUnduhBridge")
+
+            setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+                tanganiPermintaanUnduh(url, userAgent, contentDisposition, mimeType)
+            }
+
             webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                     saatProgress(10)
@@ -629,7 +752,21 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     CookieManager.getInstance().flush()
+                    if (PemilihMimeWeb.apakahOriginMuseDipercaya(url)) {
+                        view?.evaluateJavascript(SKRIP_PENANGKAP_BLOB, null)
+                    }
                     saatProgress(100)
+                }
+
+                override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                    runOnUiThread {
+                        if (webViewUtama === view) {
+                            webViewUtama = null
+                        }
+                        view?.destroy()
+                        saatRendererMati()
+                    }
+                    return true
                 }
 
                 override fun onReceivedHttpAuthRequest(
@@ -651,8 +788,8 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
 
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val uri = request?.url ?: return false
-                    val skema = uri.scheme?.lowercase()
-                    if (skema == "http" || skema == "https") {
+                    val skema = uri.scheme
+                    if (PemilihMimeWeb.apakahSkemaInternal(skema)) {
                         return false
                     }
                     runCatching {
@@ -667,6 +804,40 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                     saatProgress(newProgress)
                 }
 
+                override fun onPermissionRequest(request: PermissionRequest?) {
+                    if (request == null) return
+                    val origin = request.origin?.toString()
+                    if (!PemilihMimeWeb.apakahOriginMuseDipercaya(origin)) {
+                        request.deny()
+                        return
+                    }
+                    val perluIzinAndroid = mutableListOf<String>()
+                    if (PermissionRequest.RESOURCE_AUDIO_CAPTURE in request.resources &&
+                        ContextCompat.checkSelfPermission(
+                            this@AktivitasPerambanMuse,
+                            Manifest.permission.RECORD_AUDIO,
+                        ) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        perluIzinAndroid.add(Manifest.permission.RECORD_AUDIO)
+                    }
+                    if (PermissionRequest.RESOURCE_VIDEO_CAPTURE in request.resources &&
+                        ContextCompat.checkSelfPermission(
+                            this@AktivitasPerambanMuse,
+                            Manifest.permission.CAMERA,
+                        ) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        perluIzinAndroid.add(Manifest.permission.CAMERA)
+                    }
+
+                    if (perluIzinAndroid.isEmpty()) {
+                        request.grant(request.resources)
+                    } else {
+                        izinWebTertunda?.deny()
+                        izinWebTertunda = request
+                        peluncurIzinMediaWeb.launch(perluIzinAndroid.toTypedArray())
+                    }
+                }
+
                 override fun onShowFileChooser(
                     webView: WebView?,
                     filePathCallback: ValueCallback<Array<Uri>>?,
@@ -674,13 +845,19 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                 ): Boolean {
                     panggilanUploadFile?.onReceiveValue(null)
                     panggilanUploadFile = filePathCallback
-                    val intent = fileChooserParams?.createIntent() ?: return false
+                    val utamaIntent = PengelolaFileWebAndroid.buatIntentPemilihFile(fileChooserParams)
                     return runCatching {
-                        peluncurPilihFile.launch(intent)
+                        peluncurPilihFile.launch(utamaIntent)
                         true
                     }.getOrElse {
-                        panggilanUploadFile = null
-                        false
+                        val cadanganIntent = PengelolaFileWebAndroid.buatIntentCadanganDokumen(fileChooserParams)
+                        runCatching {
+                            peluncurPilihFile.launch(cadanganIntent)
+                            true
+                        }.getOrElse {
+                            panggilanUploadFile = null
+                            false
+                        }
                     }
                 }
 
@@ -695,6 +872,7 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
+                        @Suppress("DEPRECATION")
                         settings.databaseEnabled = true
                         settings.allowFileAccess = false
                         settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
@@ -715,43 +893,150 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
         }
     }
 
+    private fun tanganiPermintaanUnduh(
+        url: String,
+        userAgent: String,
+        contentDisposition: String?,
+        mimeType: String?,
+    ) {
+        if (url.startsWith("blob:")) {
+            val wv = webViewUtama ?: return
+            if (!PemilihMimeWeb.apakahOriginMuseDipercaya(wv.url)) {
+                Toast.makeText(this, "Unduhan blob dibatasi untuk origin muse.ai.", Toast.LENGTH_SHORT).show()
+                return
+            }
+            val urlAman = url.replace("\\", "\\\\").replace("'", "\\'")
+            wv.evaluateJavascript(
+                "(function(){if(window.__museKirimBlob){window.__museKirimBlob('$urlAman');}})();",
+                null,
+            )
+            return
+        }
+
+        if (url.startsWith("data:")) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                val nama = PengelolaFileWebAndroid.simpanDataUrlKeDownloads(this@AktivitasPerambanMuse, url)
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(
+                        this@AktivitasPerambanMuse,
+                        if (nama != null) "Tersimpan ke Downloads: $nama" else "Gagal menyimpan file data",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
+            return
+        }
+
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            unduhanTertunda = PermintaanUnduhanTertunda(url, userAgent, contentDisposition, mimeType)
+            peluncurIzinSimpanLama.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            return
+        }
+
+        prosesUnduhanJaringan(url, userAgent, contentDisposition, mimeType)
+    }
+
+    private fun prosesUnduhanJaringan(
+        url: String,
+        userAgent: String,
+        contentDisposition: String?,
+        mimeType: String?,
+    ) {
+        val nama = PengelolaFileWebAndroid.mulaiUnduhJaringan(
+            this,
+            url,
+            userAgent,
+            contentDisposition,
+            mimeType,
+        )
+        Toast.makeText(
+            this,
+            if (nama != null) "Mengunduh $nama ke folder Downloads" else "URL unduhan tidak didukung",
+            Toast.LENGTH_SHORT,
+        ).show()
+    }
+
+    private inner class JembatanUnduhBlob {
+        @JavascriptInterface
+        fun simpanDariBase64(namaFile: String, mimeType: String, base64Data: String) {
+            runOnUiThread {
+                val urlSekarang = webViewUtama?.url
+                if (!PemilihMimeWeb.apakahOriginMuseDipercaya(urlSekarang)) return@runOnUiThread
+                lifecycleScope.launch(Dispatchers.IO) {
+                    val bytes = runCatching { Base64.decode(base64Data, Base64.DEFAULT) }.getOrNull()
+                    val sukses = if (bytes != null &&
+                        bytes.size.toLong() <= PengelolaFileWebAndroid.BATAS_UNDUHAN_BRIDGE_BYTE
+                    ) {
+                        PengelolaFileWebAndroid.simpanByteKeDownloads(
+                            this@AktivitasPerambanMuse,
+                            bytes,
+                            namaFile,
+                            mimeType,
+                        )
+                    } else {
+                        false
+                    }
+                    withContext(Dispatchers.Main) {
+                        Toast.makeText(
+                            this@AktivitasPerambanMuse,
+                            if (sukses) "Tersimpan ke Downloads: $namaFile" else "Gagal menyimpan lampiran",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
+            }
+        }
+    }
+
     private suspend fun terapkanProxyAkun(
         proxy: KonfigurasiProxy,
         selesai: (Boolean, String?) -> Unit,
-    ) = withContext(Dispatchers.Main) {
+    ) {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
-            if (proxy.aktif) {
-                Toast.makeText(
-                    this@AktivitasPerambanMuse,
-                    "WebView sistem belum mendukung proxy override.",
-                    Toast.LENGTH_LONG,
-                ).show()
+            withContext(Dispatchers.Main) {
+                if (proxy.aktif) {
+                    Toast.makeText(
+                        this@AktivitasPerambanMuse,
+                        "WebView sistem belum mendukung proxy override.",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+                selesai(true, if (proxy.aktif) "Proxy tidak didukung sistem" else null)
             }
-            selesai(true, if (proxy.aktif) "Proxy tidak didukung sistem" else null)
-            return@withContext
+            return
         }
 
-        val executor = Executor { perintah -> perintah.run() }
-        if (!proxy.aktif) {
-            ProxyController.getInstance().clearProxyOverride(executor) {
-                selesai(true, null)
+        jembatanProxy?.hentikan()
+        jembatanProxy = null
+
+        val portRelay = if (proxy.aktif) {
+            // Set locale proses sesi ke en-US agar Accept-Language & navigator.language tidak membocorkan id-ID saat memakai proxy luar negeri.
+            Locale.setDefault(Locale.US)
+            withContext(Dispatchers.IO) {
+                JembatanProxyLokal(proxy).also { jembatanProxy = it }.mulai()
             }
-            return@withContext
+        } else {
+            0
         }
 
-        val alamatProxy = when (proxy.jenis) {
-            JenisProxy.HTTP -> "http://${proxy.host}:${proxy.port}"
-            JenisProxy.SOCKS5 -> "socks://${proxy.host}:${proxy.port}"
-            JenisProxy.TANPA_PROXY -> {
-                selesai(true, null)
+        withContext(Dispatchers.Main) {
+            val executor = Executor { perintah -> perintah.run() }
+            if (!proxy.aktif || portRelay <= 0) {
+                ProxyController.getInstance().clearProxyOverride(executor) {
+                    selesai(true, null)
+                }
                 return@withContext
             }
-        }
-        val aturan = ProxyConfig.Builder()
-            .addProxyRule(alamatProxy)
-            .build()
-        ProxyController.getInstance().setProxyOverride(aturan, executor) {
-            selesai(true, "${proxy.jenis.label} aktif")
+
+            val aturan = ProxyConfig.Builder()
+                .addProxyRule("http://127.0.0.1:$portRelay")
+                .build()
+            ProxyController.getInstance().setProxyOverride(aturan, executor) {
+                selesai(true, "${proxy.jenis.label} aktif")
+            }
         }
     }
 
@@ -763,6 +1048,10 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        jembatanProxy?.hentikan()
+        jembatanProxy = null
+        izinWebTertunda?.deny()
+        izinWebTertunda = null
         webViewPopup?.destroy()
         webViewPopup = null
         webViewUtama?.destroy()
@@ -773,5 +1062,34 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
     companion object {
         const val KUNCI_ID_AKUN = "kunci_id_akun"
         const val KUNCI_INDEKS_SLOT = "kunci_indeks_slot"
+
+        private const val SKRIP_PENANGKAP_BLOB = """
+            (function() {
+                if (window.__museUnduhTerpasang) return;
+                window.__museUnduhTerpasang = true;
+                document.addEventListener('click', function(ev) {
+                    var a = ev.target && ev.target.closest ? ev.target.closest('a') : null;
+                    if (a && a.href && a.href.indexOf('blob:') === 0) {
+                        window.__museAnchorTerakhir = a;
+                    }
+                }, true);
+                window.__museKirimBlob = function(blobUrl) {
+                    var a = window.__museAnchorTerakhir;
+                    var nama = (a && a.href === blobUrl && a.download) ? a.download : 'muse-file';
+                    fetch(blobUrl).then(function(r) { return r.blob(); }).then(function(blob) {
+                        if (blob.size > 52428800) return;
+                        var reader = new FileReader();
+                        reader.onloadend = function() {
+                            var res = reader.result || '';
+                            var koma = res.indexOf(',');
+                            if (koma > 0 && window.MuseUnduhBridge) {
+                                window.MuseUnduhBridge.simpanDariBase64(nama, blob.type || 'application/octet-stream', res.substring(koma + 1));
+                            }
+                        };
+                        reader.readAsDataURL(blob);
+                    }).catch(function(){});
+                };
+            })();
+        """
     }
 }

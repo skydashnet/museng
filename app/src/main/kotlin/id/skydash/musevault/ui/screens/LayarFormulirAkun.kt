@@ -86,6 +86,7 @@ fun LayarFormulirAkun(
         saatUbahPortProxy = viewModel::ubahPortProxy,
         saatUbahPenggunaProxy = viewModel::ubahPenggunaProxy,
         saatUbahSandiProxy = viewModel::ubahSandiProxy,
+        saatTempelUrlProxy = viewModel::tempelUrlProxy,
         saatUjiProxy = viewModel::ujiKoneksiProxy,
         saatSimpan = viewModel::simpan,
     )
@@ -106,6 +107,7 @@ private fun KontenFormulirAkun(
     saatUbahPortProxy: (String) -> Unit,
     saatUbahPenggunaProxy: (String) -> Unit,
     saatUbahSandiProxy: (String) -> Unit,
+    saatTempelUrlProxy: (String) -> Boolean,
     saatUjiProxy: () -> Unit,
     saatSimpan: () -> Unit,
 ) {
@@ -279,6 +281,16 @@ private fun KontenFormulirAkun(
                             color = token.teksUtama,
                         )
                         Spacer(modifier = Modifier.height(10.dp))
+                        val pengelolaClipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+                        TombolSekunderMuse(
+                            teks = "Tempel URL Proxy dari Clipboard",
+                            saatKlik = {
+                                val teks = pengelolaClipboard.getText()?.text.orEmpty()
+                                saatTempelUrlProxy(teks)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -330,14 +342,12 @@ private fun KontenFormulirAkun(
                                 sembunyiTeks = true,
                                 saatUbah = saatUbahSandiProxy,
                             )
-                            if (state.jenisProxy == JenisProxy.SOCKS5 && state.penggunaProxy.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = "Catatan: Android WebView ProxyController umumnya hanya meneruskan auth otomatis untuk HTTP proxy, sedangkan SOCKS5 disarankan tanpa password atau lewat forwarder lokal.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = token.amberTeks,
-                                )
-                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "Proxy HTTP maupun SOCKS5 (termasuk username dan password) diteruskan lewat relay lokal terisolasi tanpa kebocoran DNS.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = token.teksSekunder,
+                            )
                             Spacer(modifier = Modifier.height(12.dp))
                             TombolSekunderMuse(
                                 teks = if (state.sedangMengujiProxy) "Menguji Koneksi..." else "Uji Koneksi Proxy",
