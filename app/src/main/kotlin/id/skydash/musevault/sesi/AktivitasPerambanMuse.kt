@@ -19,11 +19,14 @@ import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
+import java.net.InetSocketAddress
+import java.net.Socket
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -271,10 +274,13 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
         var lembarPindahAkun by remember { mutableStateOf(false) }
         var tampilPopupOAuth by remember { mutableStateOf(false) }
         var pesanProxy by remember { mutableStateOf<String?>(null) }
+        var sedangPakaiRelayLokal by remember { mutableStateOf(false) }
+        var sudahFallbackProxyLangsung by remember { mutableStateOf(false) }
         var kunciUlangRenderer by remember { mutableIntStateOf(0) }
 
         LaunchedEffect(idAkun) {
             statusMuatData = true
+            sudahFallbackProxyLangsung = false
             when (val hasilAkun = wadah.gudangAkunLokal.ambilAkun(idAkun)) {
                 is Hasil.Sukses -> {
                     val akun = hasilAkun.data
@@ -284,7 +290,8 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                     if (semua is Hasil.Sukses) {
                         daftarSemuaAkun = semua.data
                     }
-                    terapkanProxyAkun(akun.proxy) { siap, info ->
+                    terapkanProxyAkun(akun.proxy) { siap, info, pakaiRelay ->
+                        sedangPakaiRelayLokal = pakaiRelay
                         proxySiap = siap
                         pesanProxy = info
                     }
@@ -384,6 +391,38 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                                                 Toast.LENGTH_SHORT,
                                             ).show()
                                             kunciUlangRenderer++
+                                        },
+                                        saatGagalProxyUtama = { urlGagal, ringkasanError ->
+                                            if (akun.proxy.aktif &&
+                                                akun.proxy.jenis == JenisProxy.HTTP &&
+                                                sedangPakaiRelayLokal &&
+                                                !sudahFallbackProxyLangsung
+                                            ) {
+                                                sudahFallbackProxyLangsung = true
+                                                scope.launch {
+                                                    terapkanProxyLangsungHttp(akun.proxy) { info ->
+                                                        sedangPakaiRelayLokal = false
+                                                        pesanProxy = info
+                                                        val target = urlGagal ?: akun.urlAwal
+                                                        webViewUtama?.loadUrl(
+                                                            target,
+                                                            mapOf("Accept-Language" to "en-US,en;q=0.9"),
+                                                        )
+                                                    }
+                                                }
+                                            } else {
+                                                val detailRelay = jembatanProxy?.kesalahanTerakhir
+                                                val infoTambahan = if (detailRelay.isNullOrBlank()) {
+                                                    ringkasanError
+                                                } else {
+                                                    "$ringkasanError ($detailRelay)"
+                                                }
+                                                Toast.makeText(
+                                                    this@AktivitasPerambanMuse,
+                                                    "Koneksi proxy gagal: $infoTambahan",
+                                                    Toast.LENGTH_LONG,
+                                                ).show()
+                                            }
                                         },
                                     ).also { wv ->
                                         webViewUtama = wv
@@ -709,6 +748,7 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
         saatPopupOAuth: (WebView) -> Unit,
         saatTutupPopupOAuth: () -> Unit,
         saatRendererMati: () -> Unit,
+        saatGagalProxyUtama: (String?, String) -> Unit,
     ): WebView {
         return WebView(konteks).apply {
             layoutParams = ViewGroup.LayoutParams(
@@ -775,14 +815,29 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                     host: String?,
                     realm: String?,
                 ) {
-                    if (akun.proxy.aktif &&
-                        akun.proxy.jenis == JenisProxy.HTTP &&
-                        akun.proxy.namaPengguna.isNotBlank() &&
-                        host.equals(akun.proxy.host, ignoreCase = true)
-                    ) {
+                    if (cocokHostProxy(host, akun.proxy)) {
                         handler?.proceed(akun.proxy.namaPengguna, akun.proxy.kataSandi)
                     } else {
                         super.onReceivedHttpAuthRequest(view, handler, host, realm)
+                    }
+                }
+
+                override fun onReceivedError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    error: WebResourceError?,
+                ) {
+                    super.onReceivedError(view, request, error)
+                    if (request?.isForMainFrame == true && akun.proxy.aktif) {
+                        val kode = error?.errorCode ?: 0
+                        val deskripsi = error?.description?.toString().orEmpty()
+                        val terkaitProxy = kode == ERROR_CONNECT ||
+                            kode == ERROR_PROXY_AUTHENTICATION ||
+                            deskripsi.contains("ERR_PROXY", ignoreCase = true) ||
+                            deskripsi.contains("ERR_TUNNEL", ignoreCase = true)
+                        if (terkaitProxy) {
+                            saatGagalProxyUtama(request.url?.toString(), deskripsi.ifBlank { "Kode $kode" })
+                        }
                     }
                 }
 
@@ -874,9 +929,44 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                         settings.domStorageEnabled = true
                         @Suppress("DEPRECATION")
                         settings.databaseEnabled = true
+                        @Suppress("DEPRECATION")
+                        settings.setGeolocationEnabled(false)
                         settings.allowFileAccess = false
                         settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                        webViewClient = WebViewClient()
+                        if (awalDesktop) {
+                            settings.userAgentString = KonstantaMuse.USER_AGENT_DESKTOP
+                        }
+                        webViewClient = object : WebViewClient() {
+                            override fun onPageFinished(view: WebView?, url: String?) {
+                                CookieManager.getInstance().flush()
+                            }
+
+                            override fun onReceivedHttpAuthRequest(
+                                view: WebView?,
+                                handler: HttpAuthHandler?,
+                                host: String?,
+                                realm: String?,
+                            ) {
+                                if (cocokHostProxy(host, akun.proxy)) {
+                                    handler?.proceed(akun.proxy.namaPengguna, akun.proxy.kataSandi)
+                                } else {
+                                    super.onReceivedHttpAuthRequest(view, handler, host, realm)
+                                }
+                            }
+
+                            override fun shouldOverrideUrlLoading(
+                                view: WebView?,
+                                request: WebResourceRequest?,
+                            ): Boolean {
+                                val uri = request?.url ?: return false
+                                return if (PemilihMimeWeb.apakahSkemaInternal(uri.scheme)) {
+                                    false
+                                } else {
+                                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                                    true
+                                }
+                            }
+                        }
                         webChromeClient = object : WebChromeClient() {
                             override fun onCloseWindow(window: WebView?) {
                                 saatTutupPopupOAuth()
@@ -991,9 +1081,19 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
         }
     }
 
+    private fun cocokHostProxy(hostRequest: String?, proxy: KonfigurasiProxy): Boolean {
+        if (!proxy.aktif || proxy.jenis != JenisProxy.HTTP || proxy.namaPengguna.isBlank()) {
+            return false
+        }
+        val bersih = hostRequest?.trim().orEmpty()
+        if (bersih.isEmpty()) return false
+        return bersih.equals(proxy.host, ignoreCase = true) ||
+            bersih.equals("${proxy.host}:${proxy.port}", ignoreCase = true)
+    }
+
     private suspend fun terapkanProxyAkun(
         proxy: KonfigurasiProxy,
-        selesai: (Boolean, String?) -> Unit,
+        selesai: (Boolean, String?, Boolean) -> Unit,
     ) {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
             withContext(Dispatchers.Main) {
@@ -1004,7 +1104,7 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                         Toast.LENGTH_LONG,
                     ).show()
                 }
-                selesai(true, if (proxy.aktif) "Proxy tidak didukung sistem" else null)
+                selesai(true, if (proxy.aktif) "Proxy tidak didukung sistem" else null, false)
             }
             return
         }
@@ -1016,17 +1116,33 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
             // Set locale proses sesi ke en-US agar Accept-Language & navigator.language tidak membocorkan id-ID saat memakai proxy luar negeri.
             Locale.setDefault(Locale.US)
             withContext(Dispatchers.IO) {
-                JembatanProxyLokal(proxy).also { jembatanProxy = it }.mulai()
+                val relay = JembatanProxyLokal(proxy)
+                val port = relay.mulai()
+                val loopbackSiap = port > 0 && cekPortLoopbackAktif(port)
+                if (loopbackSiap) {
+                    jembatanProxy = relay
+                    port
+                } else {
+                    relay.hentikan()
+                    0
+                }
             }
         } else {
             0
+        }
+
+        if (proxy.aktif && portRelay <= 0 && proxy.jenis == JenisProxy.HTTP) {
+            terapkanProxyLangsungHttp(proxy) { info ->
+                selesai(true, info, false)
+            }
+            return
         }
 
         withContext(Dispatchers.Main) {
             val executor = Executor { perintah -> perintah.run() }
             if (!proxy.aktif || portRelay <= 0) {
                 ProxyController.getInstance().clearProxyOverride(executor) {
-                    selesai(true, null)
+                    selesai(true, if (proxy.aktif) "Gagal memulai relay proxy" else null, false)
                 }
                 return@withContext
             }
@@ -1035,9 +1151,37 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                 .addProxyRule("http://127.0.0.1:$portRelay")
                 .build()
             ProxyController.getInstance().setProxyOverride(aturan, executor) {
-                selesai(true, "${proxy.jenis.label} aktif")
+                selesai(true, "${proxy.jenis.label} aktif", true)
             }
         }
+    }
+
+    private suspend fun terapkanProxyLangsungHttp(
+        proxy: KonfigurasiProxy,
+        selesai: (String) -> Unit,
+    ) {
+        jembatanProxy?.hentikan()
+        jembatanProxy = null
+
+        withContext(Dispatchers.Main) {
+            Locale.setDefault(Locale.US)
+            val executor = Executor { perintah -> perintah.run() }
+            val aturan = ProxyConfig.Builder()
+                .addProxyRule("http://${proxy.host}:${proxy.port}")
+                .build()
+            ProxyController.getInstance().setProxyOverride(aturan, executor) {
+                selesai("HTTP langsung aktif")
+            }
+        }
+    }
+
+    private fun cekPortLoopbackAktif(port: Int): Boolean {
+        return runCatching {
+            Socket().use { soket ->
+                soket.connect(InetSocketAddress("127.0.0.1", port), 1500)
+                true
+            }
+        }.getOrDefault(false)
     }
 
     private fun kembaliKeBrankas() {

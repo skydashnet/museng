@@ -2,12 +2,6 @@ package id.skydash.musevault.data.jaringan
 
 import id.skydash.musevault.domain.model.JenisProxy
 import id.skydash.musevault.domain.model.KonfigurasiProxy
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -18,55 +12,114 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.ThreadFactory
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Relay HTTP CONNECT lokal pada loopback 127.0.0.1 agar WebView Android bisa memakai
+ * Relay HTTP CONNECT lokal pada loopback IPv4 127.0.0.1 agar WebView Android bisa memakai
  * proxy HTTP maupun SOCKS5 beserta username/password tanpa kebocoran DNS lokal.
  */
 class JembatanProxyLokal(
     private val proxyUpstream: KonfigurasiProxy,
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile
+    private var berjalan = false
+
+    @Volatile
     private var serverSocket: ServerSocket? = null
-    private var jobPenerima: Job? = null
+
+    @Volatile
+    private var executorRelay: ExecutorService? = null
+
+    @Volatile
+    var kesalahanTerakhir: String? = null
+        private set
+
+    private val daftarSoketAktif = ConcurrentHashMap.newKeySet<Socket>()
 
     val portLokal: Int
         get() = serverSocket?.localPort ?: 0
 
+    @Synchronized
     fun mulai(): Int {
-        if (serverSocket != null && !serverSocket!!.isClosed) {
-            return serverSocket!!.localPort
+        val ssAda = serverSocket
+        if (berjalan && ssAda != null && !ssAda.isClosed) {
+            return ssAda.localPort
         }
-        val ss = ServerSocket(0, 32, InetAddress.getLoopbackAddress())
+
+        kesalahanTerakhir = null
+        val alamatIpv4 = InetAddress.getByAddress("127.0.0.1", byteArrayOf(127, 0, 0, 1))
+        val ss = ServerSocket().apply {
+            reuseAddress = true
+            bind(InetSocketAddress(alamatIpv4, 0), 128)
+        }
+        val nomorThread = AtomicInteger(1)
+        val executor = Executors.newCachedThreadPool(
+            ThreadFactory { tugas ->
+                Thread(tugas, "MuseProxyRelay-${nomorThread.getAndIncrement()}").apply {
+                    isDaemon = true
+                }
+            },
+        )
+
         serverSocket = ss
-        jobPenerima = scope.launch {
-            while (!ss.isClosed) {
-                val klien = runCatching { ss.accept() }.getOrNull() ?: break
-                scope.launch { tanganiKlien(klien) }
+        executorRelay = executor
+        berjalan = true
+
+        val sinyalSiap = CountDownLatch(1)
+        executor.execute {
+            sinyalSiap.countDown()
+            while (berjalan && !ss.isClosed) {
+                try {
+                    val klien = ss.accept()
+                    if (!berjalan || ss.isClosed) {
+                        tutupDiam(klien)
+                        break
+                    }
+                    executor.execute { tanganiKlien(klien) }
+                } catch (error: IOException) {
+                    if (berjalan && !ss.isClosed) {
+                        kesalahanTerakhir = error.message ?: "Gagal menerima koneksi lokal"
+                    }
+                } catch (_: Throwable) {
+                    if (!berjalan || ss.isClosed) break
+                }
             }
         }
+        runCatching { sinyalSiap.await(2, TimeUnit.SECONDS) }
         return ss.localPort
     }
 
+    @Synchronized
     fun hentikan() {
+        berjalan = false
         runCatching { serverSocket?.close() }
         serverSocket = null
-        jobPenerima?.cancel()
-        scope.cancel()
+        daftarSoketAktif.forEach { tutupDiam(it) }
+        daftarSoketAktif.clear()
+        executorRelay?.shutdownNow()
+        executorRelay = null
     }
 
     private fun tanganiKlien(klien: Socket) {
-        klien.use { soketKlien ->
-            soketKlien.soTimeout = 30_000
-            val masukanKlien = BufferedInputStream(soketKlien.getInputStream())
-            val keluaranKlien = soketKlien.getOutputStream()
+        daftarSoketAktif.add(klien)
+        try {
+            klien.tcpNoDelay = true
+            klien.soTimeout = BATAS_HANDSHAKE_MS
+            val masukanKlien = BufferedInputStream(klien.getInputStream())
+            val keluaranKlien = klien.getOutputStream()
 
             val headerMentah = bacaBlokHeaderHttp(masukanKlien) ?: return
             val daftarBaris = headerMentah.split("\r\n")
             val barisPertama = daftarBaris.firstOrNull()?.trim().orEmpty()
             if (barisPertama.isEmpty()) return
 
-            val bagian = barisPertama.split(" ")
+            val bagian = barisPertama.split(" ").filter { it.isNotEmpty() }
             if (bagian.size < 3) return
             val metode = bagian[0].uppercase()
             val target = bagian[1]
@@ -74,16 +127,26 @@ class JembatanProxyLokal(
 
             if (metode == "CONNECT") {
                 val (hostTujuan, portTujuan) = uraiHostPort(target, 443) ?: return
-                val upstream = sambungKeTujuanLewatUpstream(hostTujuan, portTujuan)
+                val hasilUpstream = sambungKeTujuanLewatUpstream(hostTujuan, portTujuan)
+                val upstream = hasilUpstream.soket
                 if (upstream == null) {
-                    keluaranKlien.write("$versiHttp 502 Bad Gateway\r\nConnection: close\r\n\r\n".toByteArray())
-                    keluaranKlien.flush()
+                    kesalahanTerakhir = hasilUpstream.alasanGagal ?: "Gagal membuka tunnel upstream"
+                    runCatching {
+                        keluaranKlien.write("$versiHttp 502 Bad Gateway\r\nConnection: close\r\n\r\n".toByteArray())
+                        keluaranKlien.flush()
+                    }
                     return
                 }
-                upstream.use { soketUpstream ->
+                daftarSoketAktif.add(upstream)
+                try {
                     keluaranKlien.write("$versiHttp 200 Connection Established\r\n\r\n".toByteArray())
                     keluaranKlien.flush()
-                    salinDuaArah(soketKlien, masukanKlien, keluaranKlien, soketUpstream)
+                    klien.soTimeout = 0
+                    upstream.soTimeout = 0
+                    salinDuaArah(klien, masukanKlien, keluaranKlien, upstream)
+                } finally {
+                    daftarSoketAktif.remove(upstream)
+                    tutupDiam(upstream)
                 }
             } else {
                 val hostHeader = daftarBaris
@@ -93,46 +156,101 @@ class JembatanProxyLokal(
 
                 if (proxyUpstream.jenis == JenisProxy.HTTP) {
                     val upstream = Socket().apply {
-                        soTimeout = 30_000
-                        connect(InetSocketAddress(proxyUpstream.host, proxyUpstream.port), 10_000)
+                        tcpNoDelay = true
+                        soTimeout = BATAS_HANDSHAKE_MS
+                        connect(InetSocketAddress(proxyUpstream.host, proxyUpstream.port), BATAS_KONEK_MS)
                     }
-                    upstream.use { soketUpstream ->
+                    daftarSoketAktif.add(upstream)
+                    try {
                         val headerDiteruskan = sisipkanAuthProxyHttp(headerMentah, proxyUpstream)
-                        soketUpstream.getOutputStream().write(headerDiteruskan.toByteArray(Charsets.ISO_8859_1))
-                        soketUpstream.getOutputStream().flush()
-                        salinDuaArah(soketKlien, masukanKlien, keluaranKlien, soketUpstream)
+                        upstream.getOutputStream().write(headerDiteruskan.toByteArray(Charsets.ISO_8859_1))
+                        upstream.getOutputStream().flush()
+                        klien.soTimeout = 0
+                        upstream.soTimeout = 0
+                        salinDuaArah(klien, masukanKlien, keluaranKlien, upstream)
+                    } finally {
+                        daftarSoketAktif.remove(upstream)
+                        tutupDiam(upstream)
                     }
                 } else {
-                    val upstream = sambungKeTujuanLewatUpstream(hostTujuan, portTujuan) ?: return
-                    upstream.use { soketUpstream ->
+                    val upstream = sambungKeTujuanLewatUpstream(hostTujuan, portTujuan).soket ?: return
+                    daftarSoketAktif.add(upstream)
+                    try {
                         val headerRelatif = ubahPermintaanJadiRelatif(headerMentah)
-                        soketUpstream.getOutputStream().write(headerRelatif.toByteArray(Charsets.ISO_8859_1))
-                        soketUpstream.getOutputStream().flush()
-                        salinDuaArah(soketKlien, masukanKlien, keluaranKlien, soketUpstream)
+                        upstream.getOutputStream().write(headerRelatif.toByteArray(Charsets.ISO_8859_1))
+                        upstream.getOutputStream().flush()
+                        klien.soTimeout = 0
+                        upstream.soTimeout = 0
+                        salinDuaArah(klien, masukanKlien, keluaranKlien, upstream)
+                    } finally {
+                        daftarSoketAktif.remove(upstream)
+                        tutupDiam(upstream)
                     }
                 }
             }
+        } catch (error: IOException) {
+            if (berjalan) {
+                kesalahanTerakhir = error.message ?: "Gangguan koneksi relay"
+            }
+        } catch (_: Throwable) {
+            // Abaikan error tak terduga per koneksi agar loop relay tetap hidup.
+        } finally {
+            daftarSoketAktif.remove(klien)
+            tutupDiam(klien)
         }
     }
 
-    private fun sambungKeTujuanLewatUpstream(hostTujuan: String, portTujuan: Int): Socket? {
-        return runCatching {
-            val soket = Socket()
-            soket.soTimeout = 30_000
-            soket.connect(InetSocketAddress(proxyUpstream.host, proxyUpstream.port), 10_000)
+    private data class HasilSambungUpstream(
+        val soket: Socket? = null,
+        val alasanGagal: String? = null,
+    )
 
-            val terhubung = when (proxyUpstream.jenis) {
-                JenisProxy.HTTP -> bukaTunnelHttp(soket, hostTujuan, portTujuan, proxyUpstream)
-                JenisProxy.SOCKS5 -> bukaTunnelSocks5(soket, hostTujuan, portTujuan, proxyUpstream)
-                JenisProxy.TANPA_PROXY -> false
+    private fun sambungKeTujuanLewatUpstream(hostTujuan: String, portTujuan: Int): HasilSambungUpstream {
+        val jedaUlangMs = longArrayOf(0L, 250L, 600L)
+        var alasanTerakhir: String? = null
+
+        for (indeks in jedaUlangMs.indices) {
+            if (!berjalan) return HasilSambungUpstream(null, "Relay dihentikan")
+            if (jedaUlangMs[indeks] > 0L) {
+                runCatching { Thread.sleep(jedaUlangMs[indeks]) }
             }
-            if (!terhubung) {
-                soket.close()
-                null
-            } else {
-                soket
+            var soket: Socket? = null
+            try {
+                soket = Socket().apply {
+                    tcpNoDelay = true
+                    soTimeout = BATAS_HANDSHAKE_MS
+                    connect(InetSocketAddress(proxyUpstream.host, proxyUpstream.port), BATAS_KONEK_MS)
+                }
+                when (proxyUpstream.jenis) {
+                    JenisProxy.HTTP -> {
+                        val status = bukaTunnelHttpDenganStatus(soket, hostTujuan, portTujuan, proxyUpstream)
+                        if (status == 200) {
+                            return HasilSambungUpstream(soket = soket)
+                        }
+                        tutupDiam(soket)
+                        alasanTerakhir = "Upstream HTTP mengembalikan status $status"
+                        if (status != 429 && status != 503) {
+                            return HasilSambungUpstream(null, alasanTerakhir)
+                        }
+                    }
+                    JenisProxy.SOCKS5 -> {
+                        if (bukaTunnelSocks5(soket, hostTujuan, portTujuan, proxyUpstream)) {
+                            return HasilSambungUpstream(soket = soket)
+                        }
+                        tutupDiam(soket)
+                        return HasilSambungUpstream(null, "Upstream SOCKS5 menolak koneksi")
+                    }
+                    JenisProxy.TANPA_PROXY -> {
+                        tutupDiam(soket)
+                        return HasilSambungUpstream(null, "Proxy nonaktif")
+                    }
+                }
+            } catch (error: IOException) {
+                tutupDiam(soket)
+                alasanTerakhir = error.message ?: "Gagal menyambung ke upstream"
             }
-        }.getOrNull()
+        }
+        return HasilSambungUpstream(null, alasanTerakhir)
     }
 
     private fun salinDuaArah(
@@ -143,18 +261,32 @@ class JembatanProxyLokal(
     ) {
         val masukanUpstream = soketUpstream.getInputStream()
         val keluaranUpstream = soketUpstream.getOutputStream()
+        val executor = executorRelay ?: return
+        val selesai = CountDownLatch(2)
 
-        val jobNaik = scope.launch {
-            runCatching {
+        executor.execute {
+            try {
                 salinAliran(masukanKlien, keluaranUpstream)
                 runCatching { soketUpstream.shutdownOutput() }
+                runCatching { soketUpstream.soTimeout = 1_500 }
+            } catch (_: IOException) {
+                tutupDiam(soketUpstream)
+            } finally {
+                selesai.countDown()
             }
         }
-        runCatching {
+
+        try {
             salinAliran(masukanUpstream, keluaranKlien)
             runCatching { soketKlien.shutdownOutput() }
+            runCatching { soketKlien.soTimeout = 1_500 }
+        } catch (_: IOException) {
+            tutupDiam(soketKlien)
+        } finally {
+            selesai.countDown()
         }
-        runCatching { jobNaik.cancel() }
+
+        runCatching { selesai.await(2, TimeUnit.SECONDS) }
     }
 
     private fun salinAliran(masukan: InputStream, keluaran: OutputStream) {
@@ -169,13 +301,29 @@ class JembatanProxyLokal(
         }
     }
 
+    private fun tutupDiam(soket: Socket?) {
+        if (soket != null) {
+            runCatching { soket.close() }
+        }
+    }
+
     companion object {
+        private const val BATAS_KONEK_MS = 10_000
+        private const val BATAS_HANDSHAKE_MS = 15_000
+
         fun bukaTunnelHttp(
             soket: Socket,
             hostTujuan: String,
             portTujuan: Int,
             proxy: KonfigurasiProxy,
-        ): Boolean {
+        ): Boolean = bukaTunnelHttpDenganStatus(soket, hostTujuan, portTujuan, proxy) == 200
+
+        internal fun bukaTunnelHttpDenganStatus(
+            soket: Socket,
+            hostTujuan: String,
+            portTujuan: Int,
+            proxy: KonfigurasiProxy,
+        ): Int {
             val keluaran = soket.getOutputStream()
             val headerAuth = buatHeaderProxyAuth(proxy)
             val permintaan = "CONNECT $hostTujuan:$portTujuan HTTP/1.1\r\n" +
@@ -185,9 +333,10 @@ class JembatanProxyLokal(
             keluaran.write(permintaan.toByteArray(Charsets.ISO_8859_1))
             keluaran.flush()
 
-            val headerBalasan = bacaBlokHeaderHttp(soket.getInputStream()) ?: return false
-            val barisStatus = headerBalasan.substringBefore("\r\n")
-            return barisStatus.contains(" 200")
+            val headerBalasan = bacaBlokHeaderHttp(soket.getInputStream()) ?: return 0
+            val barisStatus = headerBalasan.substringBefore("\r\n").trim()
+            val kode = barisStatus.split(" ").filter { it.isNotEmpty() }.getOrNull(1)?.toIntOrNull()
+            return kode ?: if (barisStatus.contains(" 200")) 200 else 0
         }
 
         fun bukaTunnelSocks5(
