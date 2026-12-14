@@ -32,8 +32,8 @@ android {
         applicationId = "id.skydash.musevault"
         minSdk = 28
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.2.1"
+        versionCode = 4
+        versionName = "0.2.2"
 
         val pemilikGithub = (project.findProperty("MUSEVAULT_GITHUB_OWNER") as? String) ?: "skydashnet"
         val namaRepoGithub = (project.findProperty("MUSEVAULT_GITHUB_REPO") as? String) ?: "museng"

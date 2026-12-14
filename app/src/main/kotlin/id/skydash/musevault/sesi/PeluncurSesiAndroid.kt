@@ -3,19 +3,23 @@ package id.skydash.musevault.sesi
 import android.content.Context
 import android.content.Intent
 import id.skydash.musevault.core.Hasil
+import id.skydash.musevault.domain.repository.GudangAkun
 import id.skydash.musevault.domain.usecase.KelolaSesiUseCase
 
 class PeluncurSesiAndroid(
     private val context: Context,
     private val kelolaSesi: KelolaSesiUseCase,
+    private val gudangAkun: GudangAkun,
 ) {
     suspend fun bukaAkunDiSlotTerisolasi(idAkun: String): Hasil<Int> {
+        val pakaiProxy = (gudangAkun.ambilAkun(idAkun) as? Hasil.Sukses)?.data?.proxy?.aktif ?: false
         val hasilSlot = kelolaSesi.bukaSesi(idAkun, System.currentTimeMillis())
         if (hasilSlot is Hasil.Sukses) {
             val kelasAktivitas = ambilKelasAktivitasSlot(hasilSlot.data)
             val intent = Intent(context, kelasAktivitas).apply {
                 putExtra(AktivitasPerambanMuse.KUNCI_ID_AKUN, idAkun)
                 putExtra(AktivitasPerambanMuse.KUNCI_INDEKS_SLOT, hasilSlot.data)
+                putExtra(AktivitasPerambanMuse.KUNCI_PAKAI_PROXY, pakaiProxy)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
             }
             context.startActivity(intent)

@@ -39,5 +39,5 @@ class WadahAplikasi(context: Context) {
     val kelolaCadangan = KelolaCadanganUseCase(gudangAkunLokal)
     val kelolaPengaturan = KelolaPengaturanUseCase(gudangAkunLokal)
     val cekPembaruan = CekPembaruanUseCase(pemeriksaPembaruan)
-    val peluncurSesi = PeluncurSesiAndroid(konteksAplikasi, kelolaSesi)
+    val peluncurSesi = PeluncurSesiAndroid(konteksAplikasi, kelolaSesi, gudangAkunLokal)
 }

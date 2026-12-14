@@ -16,4 +16,14 @@ class KonstantaMuseTest {
         assertEquals("https://muse.ai/chat", KonstantaMuse.normalisasiUrlAwal("muse.ai/chat"))
         assertEquals("https://muse.ai", KonstantaMuse.normalisasiUrlAwal("https://muse.ai"))
     }
+
+    @Test
+    fun bersihkanUserAgentWebView_menghapusPenandaWvDanVersion() {
+        val asli = "Mozilla/5.0 (Linux; Android 15; 24040RN64Y Build/AP3A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/158.0.0.0 Mobile Safari/537.36"
+        val bersih = KonstantaMuse.bersihkanUserAgentWebView(asli)
+        assertEquals(
+            "Mozilla/5.0 (Linux; Android 15; 24040RN64Y Build/AP3A) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36",
+            bersih,
+        )
+    }
 }

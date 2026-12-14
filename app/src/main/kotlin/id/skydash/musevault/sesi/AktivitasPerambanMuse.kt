@@ -8,8 +8,10 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.LocaleList
 import android.os.Message
 import android.os.Process
+import android.system.Os
 import android.util.Base64
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -96,6 +98,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
+import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import id.skydash.musevault.MainActivity
 import id.skydash.musevault.MuseApplication
@@ -119,6 +122,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.Executor
 
 private object PenjagaProsesWebView {
@@ -180,6 +184,7 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         val idAkun = intent.getStringExtra(KUNCI_ID_AKUN)
         val indeksSlot = intent.getIntExtra(KUNCI_INDEKS_SLOT, 0)
+        val pakaiProxy = intent.getBooleanExtra(KUNCI_PAKAI_PROXY, false)
 
         if (idAkun.isNullOrBlank()) {
             super.onCreate(savedInstanceState)
@@ -188,6 +193,10 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
         }
         idAkunAktif = idAkun
 
+        if (pakaiProxy) {
+            terapkanLingkunganUsSebelumWebView()
+        }
+
         // WebView.setDataDirectorySuffix harus dipanggil tepat satu kali per proses sebelum instance WebView pertama dibuat.
         val terpasangSebelumnya = PenjagaProsesWebView.idAkunTerpasang
         if (terpasangSebelumnya == null) {
@@ -195,7 +204,7 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
             PenjagaProsesWebView.idAkunTerpasang = idAkun
         } else if (terpasangSebelumnya != idAkun) {
             super.onCreate(savedInstanceState)
-            restartProsesUntukAkun(idAkun, indeksSlot)
+            restartProsesUntukAkun(idAkun, indeksSlot, pakaiProxy)
             return
         }
 
@@ -241,10 +250,18 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
         super.onPause()
     }
 
-    private fun restartProsesUntukAkun(idAkun: String, indeksSlot: Int) {
+    private fun terapkanLingkunganUsSebelumWebView() {
+        Locale.setDefault(Locale.US)
+        LocaleList.setDefault(LocaleList(Locale.US))
+        TimeZone.setDefault(TimeZone.getTimeZone(ZONA_WAKTU_US))
+        runCatching { Os.setenv("TZ", ZONA_WAKTU_US, true) }
+    }
+
+    private fun restartProsesUntukAkun(idAkun: String, indeksSlot: Int, pakaiProxy: Boolean) {
         val intentBaru = Intent(this, this::class.java).apply {
             putExtra(KUNCI_ID_AKUN, idAkun)
             putExtra(KUNCI_INDEKS_SLOT, indeksSlot)
+            putExtra(KUNCI_PAKAI_PROXY, pakaiProxy)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         }
         startActivity(intentBaru)
@@ -434,15 +451,16 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                                     }
                                 },
                                 update = { wv ->
-                                    val uaTarget = if (modeDesktop) KonstantaMuse.USER_AGENT_DESKTOP else null
-                                    if (uaTarget != null && wv.settings.userAgentString != uaTarget) {
+                                    val uaTarget = if (modeDesktop) {
+                                        KonstantaMuse.USER_AGENT_DESKTOP
+                                    } else {
+                                        KonstantaMuse.bersihkanUserAgentWebView(WebSettings.getDefaultUserAgent(wv.context))
+                                    }
+                                    if (wv.settings.userAgentString != uaTarget) {
                                         wv.settings.userAgentString = uaTarget
-                                        wv.settings.useWideViewPort = true
-                                        wv.settings.loadWithOverviewMode = true
-                                    } else if (uaTarget == null) {
-                                        val uaDefault = WebSettings.getDefaultUserAgent(wv.context)
-                                        if (wv.settings.userAgentString != uaDefault) {
-                                            wv.settings.userAgentString = uaDefault
+                                        if (modeDesktop) {
+                                            wv.settings.useWideViewPort = true
+                                            wv.settings.loadWithOverviewMode = true
                                         }
                                     }
                                 },
@@ -774,9 +792,15 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                 loadWithOverviewMode = true
                 builtInZoomControls = true
                 displayZoomControls = false
-                if (awalDesktop) {
-                    userAgentString = KonstantaMuse.USER_AGENT_DESKTOP
+                userAgentString = if (awalDesktop) {
+                    KonstantaMuse.USER_AGENT_DESKTOP
+                } else {
+                    KonstantaMuse.bersihkanUserAgentWebView(WebSettings.getDefaultUserAgent(konteks))
                 }
+            }
+
+            if (akun.proxy.aktif) {
+                terapkanSkripAntiBocorProxy(this)
             }
 
             addJavascriptInterface(JembatanUnduhBlob(), "MuseUnduhBridge")
@@ -933,8 +957,13 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                         settings.setGeolocationEnabled(false)
                         settings.allowFileAccess = false
                         settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                        if (awalDesktop) {
-                            settings.userAgentString = KonstantaMuse.USER_AGENT_DESKTOP
+                        settings.userAgentString = if (awalDesktop) {
+                            KonstantaMuse.USER_AGENT_DESKTOP
+                        } else {
+                            KonstantaMuse.bersihkanUserAgentWebView(WebSettings.getDefaultUserAgent(konteks))
+                        }
+                        if (akun.proxy.aktif) {
+                            terapkanSkripAntiBocorProxy(this)
                         }
                         webViewClient = object : WebViewClient() {
                             override fun onPageFinished(view: WebView?, url: String?) {
@@ -1081,6 +1110,14 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
         }
     }
 
+    private fun terapkanSkripAntiBocorProxy(webView: WebView) {
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            runCatching {
+                WebViewCompat.addDocumentStartJavaScript(webView, SKRIP_LINGKUNGAN_PROXY, ORIGIN_ANTI_BOCOR)
+            }
+        }
+    }
+
     private fun cocokHostProxy(hostRequest: String?, proxy: KonfigurasiProxy): Boolean {
         if (!proxy.aktif || proxy.jenis != JenisProxy.HTTP || proxy.namaPengguna.isBlank()) {
             return false
@@ -1113,8 +1150,8 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
         jembatanProxy = null
 
         val portRelay = if (proxy.aktif) {
-            // Set locale proses sesi ke en-US agar Accept-Language & navigator.language tidak membocorkan id-ID saat memakai proxy luar negeri.
-            Locale.setDefault(Locale.US)
+            // Set locale dan timezone proses sesi ke US agar Accept-Language, navigator.language, dan Intl timezone konsisten dengan proxy luar negeri.
+            terapkanLingkunganUsSebelumWebView()
             withContext(Dispatchers.IO) {
                 val relay = JembatanProxyLokal(proxy)
                 val port = relay.mulai()
@@ -1206,6 +1243,41 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
     companion object {
         const val KUNCI_ID_AKUN = "kunci_id_akun"
         const val KUNCI_INDEKS_SLOT = "kunci_indeks_slot"
+        const val KUNCI_PAKAI_PROXY = "kunci_pakai_proxy"
+        private const val ZONA_WAKTU_US = "America/New_York"
+
+        private val ORIGIN_ANTI_BOCOR = setOf(
+            "https://muse.ai",
+            "https://*.muse.ai",
+            "https://meta.com",
+            "https://*.meta.com",
+            "https://facebook.com",
+            "https://*.facebook.com",
+            "https://accounts.google.com",
+            "https://*.google.com",
+        )
+
+        private const val SKRIP_LINGKUNGAN_PROXY = """
+            (function() {
+                try {
+                    Object.defineProperty(navigator, 'language', { get: function() { return 'en-US'; }, configurable: true });
+                    Object.defineProperty(navigator, 'languages', { get: function() { return ['en-US', 'en']; }, configurable: true });
+                } catch (e) {}
+                try {
+                    var OrigRTC = window.RTCPeerConnection || window.webkitRTCPeerConnection;
+                    if (OrigRTC) {
+                        var WrappedRTC = function(cfg, constraints) {
+                            var aman = cfg ? Object.assign({}, cfg) : {};
+                            aman.iceTransportPolicy = 'relay';
+                            return new OrigRTC(aman, constraints);
+                        };
+                        WrappedRTC.prototype = OrigRTC.prototype;
+                        if (window.RTCPeerConnection) window.RTCPeerConnection = WrappedRTC;
+                        if (window.webkitRTCPeerConnection) window.webkitRTCPeerConnection = WrappedRTC;
+                    }
+                } catch (e) {}
+            })();
+        """
 
         private const val SKRIP_PENANGKAP_BLOB = """
             (function() {
