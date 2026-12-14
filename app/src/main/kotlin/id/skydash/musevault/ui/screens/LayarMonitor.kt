@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -49,7 +50,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.skydash.musevault.core.KonstantaMuse
-import id.skydash.musevault.designsystem.AvatarInisialAkun
+import id.skydash.musevault.designsystem.AvatarAkunMuse
 import id.skydash.musevault.designsystem.KartuPermukaan
 import id.skydash.musevault.designsystem.LocalTokenMuse
 import id.skydash.musevault.designsystem.TombolBulatHeader
@@ -57,6 +58,8 @@ import id.skydash.musevault.domain.model.AktivitasHarian
 import id.skydash.musevault.domain.model.TelemetriSistem
 import id.skydash.musevault.ui.viewmodel.MonitorUiState
 import id.skydash.musevault.ui.viewmodel.MonitorViewModel
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 @Composable
@@ -100,6 +103,7 @@ private fun KontenMonitor(
     saatBukaAkun: (String) -> Unit,
 ) {
     val token = LocalTokenMuse.current
+    val totalRamSlotMb = state.sesiAktif.values.sumOf { it.ramPssMb.toDouble() }.toFloat()
 
     Column(
         modifier = Modifier
@@ -107,7 +111,7 @@ private fun KontenMonitor(
             .background(token.latarUtama)
             .statusBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(top = 14.dp, bottom = 104.dp),
+            .padding(top = 12.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Row(
@@ -119,9 +123,10 @@ private fun KontenMonitor(
         ) {
             Text(
                 text = "Monitor",
-                style = MaterialTheme.typography.headlineSmall.copy(
+                style = MaterialTheme.typography.displaySmall.copy(
                     fontWeight = FontWeight.Bold,
-                    fontSize = 26.sp,
+                    fontSize = 30.sp,
+                    letterSpacing = (-0.6).sp,
                 ),
                 color = token.teksUtama,
             )
@@ -134,7 +139,7 @@ private fun KontenMonitor(
                 TombolBulatHeader(
                     ikon = Icons.Rounded.Add,
                     deskripsi = "Tambah akun baru",
-                    warnaIkon = token.aksenUtama,
+                    warnaIkon = token.aksenTint,
                     saatKlik = saatTambahAkun,
                 )
             }
@@ -143,6 +148,7 @@ private fun KontenMonitor(
         Box(modifier = Modifier.padding(horizontal = 16.dp)) {
             KartuPerformaKoneksi(
                 telemetri = state.telemetri,
+                totalRamSlotMb = totalRamSlotMb,
                 sedangMengukur = state.sedangMengukur,
             )
         }
@@ -152,8 +158,9 @@ private fun KontenMonitor(
         }
 
         Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-            KartuStatusProfilAkun(
+            KartuResourceVmMuse(
                 state = state,
+                totalRamSlotMb = totalRamSlotMb,
                 saatBukaAkun = saatBukaAkun,
             )
         }
@@ -163,9 +170,12 @@ private fun KontenMonitor(
 @Composable
 private fun KartuPerformaKoneksi(
     telemetri: TelemetriSistem,
+    totalRamSlotMb: Float,
     sedangMengukur: Boolean,
 ) {
     val token = LocalTokenMuse.current
+    val totalRamGabungan = telemetri.ramTerpakaiAppMb + totalRamSlotMb
+
     KartuPermukaan(jarakDalam = PaddingValues(18.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -179,7 +189,7 @@ private fun KartuPerformaKoneksi(
             )
             Text(
                 text = telemetri.terakhirDicekJam,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                 color = token.teksSekunder,
             )
         }
@@ -198,6 +208,7 @@ private fun KartuPerformaKoneksi(
                 style = MaterialTheme.typography.displaySmall.copy(
                     fontSize = 38.sp,
                     fontWeight = FontWeight.Bold,
+                    fontFeatureSettings = "tnum",
                 ),
                 color = if (telemetri.terhubungKeMuse || angkaUtama == "...") {
                     token.teksUtama
@@ -227,9 +238,9 @@ private fun KartuPerformaKoneksi(
                 modifier = Modifier.weight(1f),
             )
             MeterMatriksTitik(
-                fraksi = (telemetri.ramTerpakaiAppMb / 256f).coerceIn(0.05f, 1f),
+                fraksi = (totalRamGabungan / 512f).coerceIn(0.05f, 1f),
                 ikon = Icons.Rounded.Storage,
-                label = String.format(Locale.US, "%.1f MB App", telemetri.ramTerpakaiAppMb),
+                label = String.format(Locale.US, "%.0f MB App", totalRamGabungan),
                 modifier = Modifier.weight(1f),
             )
             val rasioHeap = if (telemetri.ramHeapMaksMb > 0) {
@@ -269,7 +280,7 @@ private fun MeterMatriksTitik(
                             modifier = Modifier
                                 .size(7.dp)
                                 .clip(CircleShape)
-                                .background(if (aktif) token.aksenUtama else token.kartuSekunder),
+                                .background(if (aktif) token.aksenTint else token.kartuSekunder),
                         )
                     }
                 }
@@ -287,7 +298,7 @@ private fun MeterMatriksTitik(
             )
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                 color = token.teksSekunder,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -330,8 +341,8 @@ private fun KartuAktivitas7Hari(
             ) {
                 Text(
                     text = "$totalSesi sesi",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = token.aksenUtama,
+                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                    color = token.aksenTint,
                 )
             }
         }
@@ -365,14 +376,12 @@ private fun KartuAktivitas7Hari(
                                     .fillMaxWidth()
                                     .fillMaxHeight(rasio)
                                     .clip(RoundedCornerShape(14.dp))
-                                    .background(
-                                        if (hariIni) token.aksenUtama else token.hijauTeks,
-                                    ),
+                                    .background(if (hariIni) token.aksenUtama else token.hijauTeks),
                             )
                         }
                         Text(
                             text = hari.jumlahSesi.toString(),
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                             color = if (rasio > 0.2f) Color.White else token.teksSekunder,
                             modifier = Modifier.padding(bottom = 8.dp),
                         )
@@ -391,17 +400,20 @@ private fun KartuAktivitas7Hari(
 }
 
 @Composable
-private fun KartuStatusProfilAkun(
+private fun KartuResourceVmMuse(
     state: MonitorUiState,
+    totalRamSlotMb: Float,
     saatBukaAkun: (String) -> Unit,
 ) {
     val token = LocalTokenMuse.current
-    val jumlahProxy = state.daftarAkun.count { it.proxy.aktif }
-    val totalBuka = state.daftarAkun.sumOf { it.jumlahDibuka }
+    val jumlahVmTersinkron = state.daftarAkun.count {
+        val res = state.petaResource[it.id]
+        res != null && (res.idVm.isNotBlank() || res.statusVm.isNotBlank())
+    }
 
     KartuPermukaan(jarakDalam = PaddingValues(18.dp)) {
         Text(
-            text = "Status & Profil Akun",
+            text = "Resource VM & Kuota Muse",
             style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
             color = token.teksUtama,
         )
@@ -418,14 +430,14 @@ private fun KartuStatusProfilAkun(
                 modifier = Modifier.weight(1f),
             )
             KotakRingkasanKecil(
-                judul = "Pakai Proxy",
-                nilai = "$jumlahProxy/${state.daftarAkun.size}",
-                warnaNilai = token.aksenUtama,
+                judul = "RAM WebView",
+                nilai = "${totalRamSlotMb.toInt()} MB",
+                warnaNilai = token.aksenTint,
                 modifier = Modifier.weight(1f),
             )
             KotakRingkasanKecil(
-                judul = "Total Buka",
-                nilai = "$totalBuka",
+                judul = "VM Tersinkron",
+                nilai = "$jumlahVmTersinkron/${state.daftarAkun.size}",
                 warnaNilai = token.teksUtama,
                 modifier = Modifier.weight(1f),
             )
@@ -435,30 +447,37 @@ private fun KartuStatusProfilAkun(
 
         if (state.daftarAkun.isEmpty()) {
             Text(
-                text = "Belum ada akun di brankas. Tambahkan akun untuk melihat status profil.",
+                text = "Belum ada akun di brankas. Tambahkan akun untuk memantau VM dan kuota.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = token.teksSekunder,
             )
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                state.daftarAkun.forEach { akun ->
-                    val aktif = state.sesiAktif[akun.id]
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        color = token.kartuSekunder,
-                        border = BorderStroke(1.dp, token.batasHalus),
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(token.kartuSekunder),
+            ) {
+                state.daftarAkun.forEachIndexed { indeks, akun ->
+                    val sesiAktif = state.sesiAktif[akun.id]
+                    val res = state.petaResource[akun.id]
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            AvatarInisialAkun(
+                            AvatarAkunMuse(
                                 nama = akun.alias,
                                 warnaHex = akun.warnaPenanda.kodeHex,
-                                aktif = aktif != null,
+                                aktif = sesiAktif != null,
+                                pathAvatarLokal = res?.pathAvatarLokal.orEmpty(),
+                                ukuran = 44.dp,
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
@@ -469,14 +488,30 @@ private fun KartuStatusProfilAkun(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                Text(
-                                    text = if (aktif != null) {
-                                        "Aktif (Slot ${aktif.indeksSlot + 1}) - ${akun.proxy.ringkasan()}"
+                                val statusBaris = buildString {
+                                    if (sesiAktif != null) {
+                                        append("Aktif")
+                                        if (sesiAktif.ramPssMb > 0f) append(" ${sesiAktif.ramPssMb.toInt()} MB")
                                     } else {
-                                        "Standby - ${akun.proxy.ringkasan()}"
-                                    },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (aktif != null) token.hijauTeks else token.teksSekunder,
+                                        append("Standby")
+                                    }
+                                    if (res != null && (res.tipeVm.isNotBlank() || res.statusVm.isNotBlank())) {
+                                        val labelTipe = when {
+                                            res.tipeVm.equals("hatch_cvm", ignoreCase = true) -> "CVM"
+                                            res.tipeVm.equals("hatch_vm", ignoreCase = true) -> "Standard VM"
+                                            res.tipeVm.isNotBlank() -> res.tipeVm
+                                            else -> "VM"
+                                        }
+                                        append(" • $labelTipe")
+                                        if (res.statusVm.isNotBlank()) append(" (${res.statusVm})")
+                                    } else {
+                                        append(" • VM belum disinkron")
+                                    }
+                                }
+                                Text(
+                                    text = statusBaris,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                    color = if (sesiAktif != null) token.hijauTeks else token.teksSekunder,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -487,7 +522,7 @@ private fun KartuStatusProfilAkun(
                                 modifier = Modifier.defaultMinSize(minHeight = 40.dp),
                                 shape = RoundedCornerShape(999.dp),
                                 color = token.kartuUtama,
-                                border = BorderStroke(1.dp, token.batasHalus),
+                                border = BorderStroke(0.5.dp, token.batasHalus),
                             ) {
                                 Box(
                                     contentAlignment = Alignment.Center,
@@ -501,6 +536,81 @@ private fun KartuStatusProfilAkun(
                                 }
                             }
                         }
+
+                        if (res?.persenKuotaMingguan != null) {
+                            val persen = res.persenKuotaMingguan!!.coerceIn(0, 100)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = if (res.infoResetMingguan.isNotBlank()) {
+                                        "Weekly • ${res.infoResetMingguan}"
+                                    } else {
+                                        "Weekly"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = token.teksSekunder,
+                                )
+                                Text(
+                                    text = "Sisa $persen%",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    color = token.teksUtama,
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(7.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(token.batasHalus),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(persen / 100f)
+                                        .fillMaxHeight()
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(if (persen <= 20) token.amberTeks else token.hijauTeks),
+                                )
+                            }
+                        }
+
+                        val metaTambahan = buildString {
+                            if (res != null && res.infoKuotaEkstra.isNotBlank()) {
+                                append(res.infoKuotaEkstra)
+                            } else if (res != null && res.idVm.isNotBlank()) {
+                                append("VM ${res.idVm.take(12)}...")
+                                if (res.sinkronPadaMillis > 0L) {
+                                    val pemformat = SimpleDateFormat("HH:mm", Locale.US)
+                                    append(" • Sinkron ${pemformat.format(Date(res.sinkronPadaMillis))}")
+                                }
+                            } else if (res != null && res.sinkronPadaMillis > 0L) {
+                                val pemformat = SimpleDateFormat("HH:mm", Locale.US)
+                                val labelSt = res.statusVm.ifBlank { "terhubung" }
+                                append("Status VM: $labelSt • Sinkron ${pemformat.format(Date(res.sinkronPadaMillis))}")
+                            } else {
+                                append("Buka sesi akun ini untuk membaca status VM & avatar Muse")
+                            }
+                        }
+                        Text(
+                            text = metaTambahan,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (res?.infoKuotaEkstra?.isNotBlank() == true) token.aksenTint else token.teksSekunder,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+
+                    if (indeks < state.daftarAkun.lastIndex) {
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = token.pemisahIos,
+                            modifier = Modifier.padding(start = 70.dp),
+                        )
                     }
                 }
             }
@@ -532,7 +642,10 @@ private fun KotakRingkasanKecil(
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = nilai,
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontWeight = FontWeight.Bold,
+                fontFeatureSettings = "tnum",
+            ),
             color = warnaNilai,
         )
     }

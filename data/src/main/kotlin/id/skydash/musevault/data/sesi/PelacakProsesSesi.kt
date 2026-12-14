@@ -157,15 +157,22 @@ class PelacakProsesSesi(
         daftarSlot: List<PenugasanSlotDto>,
         prosesAktif: Map<Int, ActivityManager.RunningAppProcessInfo>,
     ): Map<String, StatusSesiAktif> {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         val hasil = LinkedHashMap<String, StatusSesiAktif>()
         daftarSlot.forEach { slot ->
             val infoProses = prosesAktif[slot.indeksSlot] ?: return@forEach
+            val memMb = runCatching {
+                val infos = am?.getProcessMemoryInfo(intArrayOf(infoProses.pid))
+                val pssKb = infos?.firstOrNull()?.totalPss ?: 0
+                if (pssKb > 0) pssKb / 1024f else 0f
+            }.getOrDefault(0f)
             hasil[slot.idAkun] = StatusSesiAktif(
                 idAkun = slot.idAkun,
                 indeksSlot = slot.indeksSlot,
                 pid = infoProses.pid,
                 namaProses = infoProses.processName,
                 dibukaPadaMillis = slot.dibukaPadaMillis,
+                ramPssMb = memMb,
             )
         }
         return hasil

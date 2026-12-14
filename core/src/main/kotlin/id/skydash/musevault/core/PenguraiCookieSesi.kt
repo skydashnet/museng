@@ -15,6 +15,7 @@ data class EntriCookieSesi(
     val httpOnly: Boolean = false,
     val hostOnly: Boolean = false,
     val kedaluwarsaDetik: Long? = null,
+    val sameSite: String? = null,
 )
 
 object PenguraiCookieSesi {
@@ -60,6 +61,12 @@ object PenguraiCookieSesi {
         }
         if (entri.httpOnly) {
             bagian.add("HttpOnly")
+        }
+        val sameSiteValid = entri.sameSite?.takeIf {
+            !it.equals("None", ignoreCase = true) || isHostPrefix || isSecurePrefix || entri.aman
+        }
+        if (!sameSiteValid.isNullOrBlank()) {
+            bagian.add("SameSite=$sameSiteValid")
         }
         val exp = entri.kedaluwarsaDetik
         if (exp != null && exp > 0L) {
@@ -170,6 +177,7 @@ object PenguraiCookieSesi {
             val hostOnly = (obj["hostOnly"] as? Boolean) ?: (!domain.startsWith(".") && domainMentah.isBlank())
             val expRaw = obj["expirationDate"] ?: obj["expires"] ?: obj["expiry"]
             val expDetik = (expRaw as? Number)?.toLong()?.takeIf { it > 0L }
+            val sameSite = normalisasiSameSite(obj["sameSite"] as? String)
 
             val urlOrigin = if (urlField.startsWith("http://") || urlField.startsWith("https://")) {
                 urlField
@@ -188,10 +196,20 @@ object PenguraiCookieSesi {
                     httpOnly = httpOnly,
                     hostOnly = hostOnly,
                     kedaluwarsaDetik = expDetik,
+                    sameSite = sameSite,
                 ),
             )
         }
         return hasil
+    }
+
+    private fun normalisasiSameSite(nilai: String?): String? {
+        return when (nilai?.trim()?.lowercase()) {
+            "strict" -> "Strict"
+            "lax" -> "Lax"
+            "none", "no_restriction" -> "None"
+            else -> null
+        }
     }
 
     private fun bentukUrlOrigin(domain: String, secure: Boolean, urlDefault: String): String {

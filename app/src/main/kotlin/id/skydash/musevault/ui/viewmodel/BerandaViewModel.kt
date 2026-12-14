@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import id.skydash.musevault.core.Hasil
 import id.skydash.musevault.di.WadahAplikasi
 import id.skydash.musevault.domain.model.AkunMuse
+import id.skydash.musevault.domain.model.InfoResourceMuse
 import id.skydash.musevault.domain.model.StatusSesiAktif
 import id.skydash.musevault.domain.model.TelemetriSistem
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -31,6 +32,7 @@ data class BerandaUiState(
     val semuaAkun: List<AkunMuse> = emptyList(),
     val akunTersaring: List<AkunMuse> = emptyList(),
     val sesiAktif: Map<String, StatusSesiAktif> = emptyMap(),
+    val petaResource: Map<String, InfoResourceMuse> = emptyMap(),
     val telemetri: TelemetriSistem = TelemetriSistem(),
     val filterAktif: FilterBeranda = FilterBeranda.SEMUA,
     val jumlahAktif: Int = 0,
@@ -54,12 +56,16 @@ class BerandaViewModel(
     val uiState: StateFlow<BerandaUiState> = combine(
         wadah.amatiDaftarAkun(),
         wadah.kelolaSesi.amatiSesiAktif(),
+        wadah.penyimpanResourceMuse.amatiSemuaResource(),
         filterAktif,
-        telemetri,
-        combine(kesalahanMuat, sudahMuatAwal, sedangMenyegarkan) { err, loaded, refresh ->
-            Triple(err, loaded, refresh)
-        },
-    ) { daftarAkun, petaSesi, filter, dataTelemetri, (err, loaded, refresh) ->
+        combine(
+            telemetri,
+            combine(kesalahanMuat, sudahMuatAwal, sedangMenyegarkan) { err, loaded, refresh ->
+                Triple(err, loaded, refresh)
+            },
+        ) { dataTelemetri, flags -> dataTelemetri to flags },
+    ) { daftarAkun, petaSesi, petaResource, filter, (dataTelemetri, flags) ->
+        val (err, loaded, refresh) = flags
         val jumlahAktif = daftarAkun.count { petaSesi.containsKey(it.id) }
         val jumlahBaru = daftarAkun.count { it.jumlahDibuka == 0 }
         val tersaring = daftarAkun.filter { akun ->
@@ -75,6 +81,7 @@ class BerandaViewModel(
             semuaAkun = daftarAkun,
             akunTersaring = tersaring,
             sesiAktif = petaSesi,
+            petaResource = petaResource,
             telemetri = dataTelemetri,
             filterAktif = filter,
             jumlahAktif = jumlahAktif,
@@ -105,6 +112,7 @@ class BerandaViewModel(
             when (val hasil = wadah.gudangAkunLokal.ambilSemuaAkun()) {
                 is Hasil.Sukses -> {
                     wadah.kelolaSesi.segarkanStatus()
+                    wadah.penyimpanResourceMuse.segarkanDariDisk()
                     telemetri.value = wadah.pengelolaTelemetri.ukurTelemetriDanPing()
                     sudahMuatAwal.value = true
                 }
@@ -119,7 +127,9 @@ class BerandaViewModel(
 
     fun segarkanStatusSesi() {
         viewModelScope.launch {
+            wadah.gudangAkunLokal.ambilSemuaAkun()
             wadah.kelolaSesi.segarkanStatus()
+            wadah.penyimpanResourceMuse.segarkanDariDisk()
             telemetri.value = wadah.pengelolaTelemetri.ukurTelemetriDanPing()
         }
     }

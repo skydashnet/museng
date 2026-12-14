@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -34,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -42,7 +44,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import id.skydash.musevault.designsystem.AvatarInisialAkun
+import id.skydash.musevault.designsystem.AvatarAkunMuse
 import id.skydash.musevault.designsystem.KartuPermukaan
 import id.skydash.musevault.designsystem.LocalTokenMuse
 import id.skydash.musevault.designsystem.TombolBulatHeader
@@ -102,6 +104,7 @@ private fun KontenSesiRam(
     val token = LocalTokenMuse.current
     var targetReset by remember { mutableStateOf<AkunMuse?>(null) }
     val daftarAktif = state.sesiAktif.values.sortedBy { it.indeksSlot }
+    val totalRamWebViewMb = daftarAktif.sumOf { it.ramPssMb.toDouble() }.toInt()
 
     Column(
         modifier = Modifier
@@ -109,7 +112,7 @@ private fun KontenSesiRam(
             .background(token.latarUtama)
             .statusBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(top = 14.dp, bottom = 104.dp),
+            .padding(top = 12.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Row(
@@ -121,9 +124,10 @@ private fun KontenSesiRam(
         ) {
             Text(
                 text = "Sesi & RAM",
-                style = MaterialTheme.typography.headlineSmall.copy(
+                style = MaterialTheme.typography.displaySmall.copy(
                     fontWeight = FontWeight.Bold,
-                    fontSize = 26.sp,
+                    fontSize = 30.sp,
+                    letterSpacing = (-0.6).sp,
                 ),
                 color = token.teksUtama,
             )
@@ -136,7 +140,7 @@ private fun KontenSesiRam(
                 TombolBulatHeader(
                     ikon = Icons.Rounded.Add,
                     deskripsi = "Tambah akun baru",
-                    warnaIkon = token.aksenUtama,
+                    warnaIkon = token.aksenTint,
                     saatKlik = saatTambahAkun,
                 )
             }
@@ -155,13 +159,19 @@ private fun KontenSesiRam(
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum",
                             ),
                             color = token.teksUtama,
                         )
                         Spacer(modifier = Modifier.height(4.dp))
+                        val ringkasanMem = if (totalRamWebViewMb > 0) {
+                            "WebView $totalRamWebViewMb MB • Heap ${state.telemetri.ramHeapAppMb}/${state.telemetri.ramHeapMaksMb} MB"
+                        } else {
+                            "Heap ${state.telemetri.ramHeapAppMb}/${state.telemetri.ramHeapMaksMb} MB • ${state.daftarAkun.size} profil"
+                        }
                         Text(
-                            text = "Heap ${state.telemetri.ramHeapAppMb}/${state.telemetri.ramHeapMaksMb} MB - ${state.daftarAkun.size} profil tersimpan",
-                            style = MaterialTheme.typography.bodyMedium,
+                            text = ringkasanMem,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                             color = token.teksSekunder,
                         )
                     }
@@ -206,7 +216,7 @@ private fun KontenSesiRam(
                 )
                 Text(
                     text = "${daftarAktif.size} berjalan",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                     color = token.teksSekunder,
                 )
             }
@@ -220,20 +230,30 @@ private fun KontenSesiRam(
                     )
                 }
             } else {
-                daftarAktif.forEach { sesi ->
-                    val akun = state.daftarAkun.firstOrNull { it.id == sesi.idAkun }
-                    val alias = akun?.alias ?: "Akun Slot ${sesi.indeksSlot + 1}"
-                    val warna = akun?.warnaPenanda?.kodeHex ?: 0xFF1D6FEB
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(token.kartuUtama),
+                ) {
+                    daftarAktif.forEachIndexed { idx, sesi ->
+                        val akun = state.daftarAkun.firstOrNull { it.id == sesi.idAkun }
+                        val res = state.petaResource[sesi.idAkun]
+                        val alias = akun?.alias ?: "Akun Slot ${sesi.indeksSlot + 1}"
+                        val warna = akun?.warnaPenanda?.kodeHex ?: 0xFF0062CC
 
-                    KartuPermukaan(jarakDalam = PaddingValues(14.dp)) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            AvatarInisialAkun(
+                            AvatarAkunMuse(
                                 nama = alias,
                                 warnaHex = warna,
                                 aktif = true,
+                                pathAvatarLokal = res?.pathAvatarLokal.orEmpty(),
+                                ukuran = 44.dp,
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
@@ -244,9 +264,14 @@ private fun KontenSesiRam(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                                val sub = buildString {
+                                    append("Durasi: ${formatDurasiSesi(sesi.dibukaPadaMillis)}")
+                                    if (sesi.ramPssMb > 0f) append(" • ${sesi.ramPssMb.toInt()} MB")
+                                    append(" • Slot ${sesi.indeksSlot + 1}")
+                                }
                                 Text(
-                                    text = "Durasi: ${formatDurasiSesi(sesi.dibukaPadaMillis)} - Slot ${sesi.indeksSlot + 1}",
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    text = sub,
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                                     color = token.teksSekunder,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -290,6 +315,14 @@ private fun KontenSesiRam(
                                 }
                             }
                         }
+
+                        if (idx < daftarAktif.lastIndex) {
+                            HorizontalDivider(
+                                thickness = 0.5.dp,
+                                color = token.pemisahIos,
+                                modifier = Modifier.padding(start = 70.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -313,7 +346,7 @@ private fun KontenSesiRam(
                 )
                 Text(
                     text = "${state.daftarAkun.size} profil",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                     color = token.teksSekunder,
                 )
             }
@@ -327,22 +360,32 @@ private fun KontenSesiRam(
                     )
                 }
             } else {
-                state.daftarAkun.forEach { akun ->
-                    val statusTerakhir = if (akun.terakhirDibukaMillis > 0L) {
-                        "${akun.jumlahDibuka}x dibuka - Dibuka ${formatTanggalSesi(akun.terakhirDibukaMillis)}"
-                    } else {
-                        "Belum pernah dibuka"
-                    }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(token.kartuUtama),
+                ) {
+                    state.daftarAkun.forEachIndexed { idx, akun ->
+                        val res = state.petaResource[akun.id]
+                        val statusTerakhir = if (akun.terakhirDibukaMillis > 0L) {
+                            "${akun.jumlahDibuka}x dibuka • ${formatTanggalSesi(akun.terakhirDibukaMillis)}"
+                        } else {
+                            "Belum pernah dibuka"
+                        }
 
-                    KartuPermukaan(jarakDalam = PaddingValues(14.dp)) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            AvatarInisialAkun(
+                            AvatarAkunMuse(
                                 nama = akun.alias,
                                 warnaHex = akun.warnaPenanda.kodeHex,
                                 aktif = state.sesiAktif.containsKey(akun.id),
+                                pathAvatarLokal = res?.pathAvatarLokal.orEmpty(),
+                                ukuran = 44.dp,
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
@@ -355,7 +398,7 @@ private fun KontenSesiRam(
                                 )
                                 Text(
                                     text = statusTerakhir,
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                                     color = token.teksSekunder,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -375,10 +418,18 @@ private fun KontenSesiRam(
                                     Text(
                                         text = "Reset",
                                         style = MaterialTheme.typography.labelLarge,
-                                        color = token.aksenUtama,
+                                        color = token.aksenTint,
                                     )
                                 }
                             }
+                        }
+
+                        if (idx < state.daftarAkun.lastIndex) {
+                            HorizontalDivider(
+                                thickness = 0.5.dp,
+                                color = token.pemisahIos,
+                                modifier = Modifier.padding(start = 70.dp),
+                            )
                         }
                     }
                 }

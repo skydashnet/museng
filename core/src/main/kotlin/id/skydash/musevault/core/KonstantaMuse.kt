@@ -39,11 +39,11 @@ enum class WarnaPenandaAkun(
     val kodeGradienAkhir: Long,
     val namaLabel: String,
 ) {
-    BIRU_CERULEAN(0xFF0B5CAD, 0xFF1E7BE0, "Biru Laut"),
-    HIJAU_ZAMRUD(0xFF0E7A4B, 0xFF1BA36A, "Hijau Zamrud"),
-    ORANYE_AMBER(0xFFB45309, 0xFFD97706, "Amber"),
-    TERAKOTA(0xFFB93815, 0xFFE0522A, "Terakota"),
-    TEAL_LAUT(0xFF0F766E, 0xFF149E94, "Teal"),
-    MERAH_DELIMA(0xFFAE183E, 0xFFD92B57, "Delima"),
-    ABU_GRAFIT(0xFF283344, 0xFF42526B, "Grafit"),
+    BIRU_CERULEAN(0xFF0052B4, 0xFF0E6BD4, "Biru Laut"),
+    HIJAU_ZAMRUD(0xFF0B6941, 0xFF138253, "Hijau Zamrud"),
+    ORANYE_AMBER(0xFF9E4706, 0xFFB85B0A, "Amber"),
+    TERAKOTA(0xFFA32F12, 0xFFC2411D, "Terakota"),
+    TEAL_LAUT(0xFF0B615A, 0xFF107B73, "Teal"),
+    MERAH_DELIMA(0xFF961436, 0xFFB81E46, "Delima"),
+    ABU_GRAFIT(0xFF1E2734, 0xFF334155, "Grafit"),
 }

@@ -8,6 +8,7 @@ import id.skydash.musevault.data.pembaruan.PemeriksaPembaruanGithub
 import id.skydash.musevault.data.penyimpanan.GudangAkunLokal
 import id.skydash.musevault.data.sesi.PelacakProsesSesi
 import id.skydash.musevault.data.telemetri.PengelolaTelemetriSistem
+import id.skydash.musevault.data.telemetri.PenyimpanResourceMuse
 import id.skydash.musevault.domain.usecase.AmatiDaftarAkunUseCase
 import id.skydash.musevault.domain.usecase.CekPembaruanUseCase
 import id.skydash.musevault.domain.usecase.HapusAkunUseCase
@@ -24,6 +25,7 @@ class WadahAplikasi(context: Context) {
     val gudangAkunLokal = GudangAkunLokal(penyimpanTerenkripsi)
     val pelacakProsesSesi = PelacakProsesSesi(konteksAplikasi)
     val pengelolaTelemetri = PengelolaTelemetriSistem(konteksAplikasi)
+    val penyimpanResourceMuse = PenyimpanResourceMuse(konteksAplikasi)
     private val pengujiProxy = PengujiProxySocket()
     private val pemeriksaPembaruan = PemeriksaPembaruanGithub(
         context = konteksAplikasi,
@@ -33,9 +35,9 @@ class WadahAplikasi(context: Context) {
 
     val amatiDaftarAkun = AmatiDaftarAkunUseCase(gudangAkunLokal)
     val simpanAkun = SimpanAkunUseCase(gudangAkunLokal)
-    val hapusAkun = HapusAkunUseCase(gudangAkunLokal, pelacakProsesSesi)
+    val hapusAkun = HapusAkunUseCase(gudangAkunLokal, pelacakProsesSesi, penyimpanResourceMuse)
     val ujiProxy = UjiProxyUseCase(pengujiProxy)
-    val kelolaSesi = KelolaSesiUseCase(gudangAkunLokal, pelacakProsesSesi, pengelolaTelemetri)
+    val kelolaSesi = KelolaSesiUseCase(gudangAkunLokal, pelacakProsesSesi, pengelolaTelemetri, penyimpanResourceMuse)
     val kelolaCadangan = KelolaCadanganUseCase(gudangAkunLokal)
     val kelolaPengaturan = KelolaPengaturanUseCase(gudangAkunLokal)
     val cekPembaruan = CekPembaruanUseCase(pemeriksaPembaruan)

@@ -1,30 +1,29 @@
 package id.skydash.musevault.ui.screens
 
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerSnapDistance
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -55,10 +54,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,7 +66,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -77,16 +77,20 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import id.skydash.musevault.designsystem.AvatarAkunMuse
 import id.skydash.musevault.designsystem.KartuPermukaan
+import id.skydash.musevault.designsystem.KontrolSegmenIos
 import id.skydash.musevault.designsystem.LocalTokenMuse
 import id.skydash.musevault.designsystem.TombolBulatHeader
 import id.skydash.musevault.designsystem.TombolSekunderMuse
 import id.skydash.musevault.designsystem.TombolUtamaMuse
 import id.skydash.musevault.domain.model.AkunMuse
+import id.skydash.musevault.domain.model.InfoResourceMuse
 import id.skydash.musevault.domain.model.StatusSesiAktif
 import id.skydash.musevault.ui.viewmodel.BerandaUiState
 import id.skydash.musevault.ui.viewmodel.BerandaViewModel
 import id.skydash.musevault.ui.viewmodel.FilterBeranda
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 @Composable
@@ -151,24 +155,29 @@ private fun KontenBeranda(
             .background(token.latarUtama)
             .statusBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(top = 14.dp, bottom = 104.dp),
+            .padding(top = 12.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        HeaderBerandaModern(
+        HeaderBerandaIos(
             state = state,
             saatSegarkan = saatMuatUlang,
             saatTambahAkun = saatTambahAkun,
         )
 
-        BarisFilterKapsul(
-            totalSemua = state.semuaAkun.size,
-            totalAktif = state.jumlahAktif,
-            totalBaru = state.jumlahBaru,
-            filterAktif = state.filterAktif,
-            saatPilihFilter = {
+        val daftarFilter = FilterBeranda.entries
+        val labelFilter = listOf(
+            "Semua (${state.semuaAkun.size})",
+            "Aktif (${state.jumlahAktif})",
+            "Baru (${state.jumlahBaru})",
+        )
+        KontrolSegmenIos(
+            daftarLabel = labelFilter,
+            indeksTerpilih = daftarFilter.indexOf(state.filterAktif).coerceAtLeast(0),
+            saatPilih = { idx ->
                 indeksTerpilih = 0
-                saatPilihFilter(it)
+                saatPilihFilter(daftarFilter[idx])
             },
+            modifier = Modifier.padding(horizontal = 16.dp),
         )
 
         when {
@@ -181,7 +190,7 @@ private fun KontenBeranda(
                         ) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(22.dp),
-                                color = token.aksenUtama,
+                                color = token.aksenTint,
                                 strokeWidth = 2.5.dp,
                             )
                             Text(
@@ -238,10 +247,11 @@ private fun KontenBeranda(
             }
 
             else -> {
-                TumpukanKartuMuse(
+                DekKartuGeserIos(
                     daftarAkun = daftarTampil,
                     indeksAktif = indeksAman,
                     petaSesi = state.sesiAktif,
+                    petaResource = state.petaResource,
                     saatUbahIndeks = { indeksTerpilih = it },
                     saatBukaAkun = saatBukaAkun,
                     saatTidurkan = saatTidurkanAkun,
@@ -253,6 +263,7 @@ private fun KontenBeranda(
                     daftarAkun = daftarTampil,
                     indeksAktif = indeksAman,
                     petaSesi = state.sesiAktif,
+                    petaResource = state.petaResource,
                     saatPilihKartu = { indeksTerpilih = it },
                     saatBukaAkun = saatBukaAkun,
                 )
@@ -291,7 +302,7 @@ private fun KontenBeranda(
 }
 
 @Composable
-private fun HeaderBerandaModern(
+private fun HeaderBerandaIos(
     state: BerandaUiState,
     saatSegarkan: () -> Unit,
     saatTambahAkun: () -> Unit,
@@ -306,26 +317,44 @@ private fun HeaderBerandaModern(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "Muse Vault",
-                style = MaterialTheme.typography.headlineSmall.copy(
+                text = "Muse Multi",
+                style = MaterialTheme.typography.displaySmall.copy(
                     fontWeight = FontWeight.Bold,
-                    fontSize = 26.sp,
+                    fontSize = 30.sp,
+                    letterSpacing = (-0.6).sp,
                 ),
                 color = token.teksUtama,
             )
-            Spacer(modifier = Modifier.height(2.dp))
-            val infoKoneksi = when {
-                state.sedangMenyegarkan -> "Mengukur koneksi muse.ai..."
-                state.telemetri.terhubungKeMuse && state.telemetri.latensiMuseMs != null ->
-                    "Online - ${state.telemetri.latensiMuseMs} ms"
-                state.telemetri.terakhirDicekJam != "--:--:--" -> "Offline - muse.ai tidak terjangkau"
-                else -> "Siap"
+            Spacer(modifier = Modifier.height(3.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                val online = state.telemetri.terhubungKeMuse && state.telemetri.latensiMuseMs != null
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(
+                            when {
+                                state.sedangMenyegarkan -> token.aksenTint
+                                online -> token.hijauTeks
+                                else -> token.amberTeks
+                            },
+                        ),
+                )
+                val infoKoneksi = when {
+                    state.sedangMenyegarkan -> "Mengukur koneksi muse.ai..."
+                    online -> "Online • ${state.telemetri.latensiMuseMs} ms"
+                    state.telemetri.terakhirDicekJam != "--:--:--" -> "Offline • muse.ai tidak terjangkau"
+                    else -> "Siap"
+                }
+                Text(
+                    text = infoKoneksi,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                    color = if (online || state.sedangMenyegarkan) token.teksSekunder else token.amberTeks,
+                )
             }
-            Text(
-                text = infoKoneksi,
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (state.telemetri.terhubungKeMuse) token.teksSekunder else token.amberTeks,
-            )
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -337,7 +366,7 @@ private fun HeaderBerandaModern(
             TombolBulatHeader(
                 ikon = Icons.Rounded.Add,
                 deskripsi = "Tambah akun baru",
-                warnaIkon = token.aksenUtama,
+                warnaIkon = token.aksenTint,
                 saatKlik = saatTambahAkun,
             )
         }
@@ -345,57 +374,11 @@ private fun HeaderBerandaModern(
 }
 
 @Composable
-private fun BarisFilterKapsul(
-    totalSemua: Int,
-    totalAktif: Int,
-    totalBaru: Int,
-    filterAktif: FilterBeranda,
-    saatPilihFilter: (FilterBeranda) -> Unit,
-) {
-    val token = LocalTokenMuse.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        val daftarChip = listOf(
-            Triple(FilterBeranda.SEMUA, "Semua ($totalSemua)", filterAktif == FilterBeranda.SEMUA),
-            Triple(FilterBeranda.AKTIF, "Aktif ($totalAktif)", filterAktif == FilterBeranda.AKTIF),
-            Triple(FilterBeranda.BARU, "Baru ($totalBaru)", filterAktif == FilterBeranda.BARU),
-        )
-        daftarChip.forEach { (filter, teks, terpilih) ->
-            val latar = if (terpilih) token.teksUtama else token.kartuUtama
-            val warnaTeks = if (terpilih) token.latarUtama else token.teksSekunder
-            Surface(
-                onClick = { saatPilihFilter(filter) },
-                modifier = Modifier
-                    .weight(1f)
-                    .defaultMinSize(minHeight = 44.dp),
-                shape = RoundedCornerShape(999.dp),
-                color = latar,
-                border = if (terpilih) null else BorderStroke(1.dp, token.batasHalus),
-                tonalElevation = 0.dp,
-            ) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)) {
-                    Text(
-                        text = teks,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = warnaTeks,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TumpukanKartuMuse(
+private fun DekKartuGeserIos(
     daftarAkun: List<AkunMuse>,
     indeksAktif: Int,
     petaSesi: Map<String, StatusSesiAktif>,
+    petaResource: Map<String, InfoResourceMuse>,
     saatUbahIndeks: (Int) -> Unit,
     saatBukaAkun: (String) -> Unit,
     saatTidurkan: (String, String) -> Unit,
@@ -403,95 +386,102 @@ private fun TumpukanKartuMuse(
     saatHapusAkun: (AkunMuse) -> Unit,
 ) {
     val token = LocalTokenMuse.current
-    val akunFokus = daftarAkun[indeksAktif]
-    val latarKartu2 = daftarAkun.getOrNull((indeksAktif + 1) % daftarAkun.size)
-    val latarKartu3 = daftarAkun.getOrNull((indeksAktif + 2) % daftarAkun.size)
-    var geseranX by remember { mutableFloatStateOf(0f) }
-    val geserAnimasi by animateFloatAsState(
-        targetValue = geseranX,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "geserKartu",
+    val haptik = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val pagerState = rememberPagerState(
+        initialPage = indeksAktif,
+        pageCount = { daftarAkun.size },
     )
 
+    LaunchedEffect(pagerState.settledPage) {
+        if (pagerState.settledPage != indeksAktif) {
+            haptik.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            saatUbahIndeks(pagerState.settledPage)
+        }
+    }
+
+    LaunchedEffect(indeksAktif) {
+        if (indeksAktif != pagerState.currentPage && indeksAktif in daftarAkun.indices) {
+            pagerState.animateScrollToPage(
+                page = indeksAktif,
+                animationSpec = spring(
+                    dampingRatio = 0.80f,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            )
+        }
+    }
+
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(
+        HorizontalPager(
+            state = pagerState,
+            beyondViewportPageCount = 3,
+            flingBehavior = PagerDefaults.flingBehavior(
+                state = pagerState,
+                pagerSnapDistance = PagerSnapDistance.atMost(1),
+                snapAnimationSpec = spring(
+                    dampingRatio = 0.78f,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            ),
+            contentPadding = PaddingValues(horizontal = 16.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(246.dp)
-                .pointerInput(daftarAkun.size, indeksAktif) {
-                    if (daftarAkun.size > 1) {
-                        detectHorizontalDragGestures(
-                            onHorizontalDrag = { _, dragAmount ->
-                                geseranX = (geseranX + dragAmount).coerceIn(-120f, 120f)
-                            },
-                            onDragEnd = {
-                                if (abs(geseranX) > 45f) {
-                                    val berikutnya = if (geseranX < 0) {
-                                        (indeksAktif + 1) % daftarAkun.size
-                                    } else {
-                                        (indeksAktif - 1 + daftarAkun.size) % daftarAkun.size
-                                    }
-                                    saatUbahIndeks(berikutnya)
-                                }
-                                geseranX = 0f
-                            },
-                            onDragCancel = { geseranX = 0f },
-                        )
-                    }
-                },
-        ) {
-            if (daftarAkun.size >= 3 && latarKartu3 != null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp)
-                        .height(198.dp)
-                        .align(Alignment.TopCenter)
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(Color(latarKartu3.warnaPenanda.kodeHex)),
-                )
-            }
-            if (daftarAkun.size >= 2 && latarKartu2 != null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
-                        .offset(y = 14.dp)
-                        .height(206.dp)
-                        .align(Alignment.TopCenter)
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(Color(latarKartu2.warnaPenanda.kodeHex)),
-                )
-            }
+                .height(254.dp),
+        ) { halaman ->
+            val akun = daftarAkun[halaman]
+            val res = petaResource[akun.id]
+            val offset = pagerState.getOffsetDistanceInPages(halaman)
 
-            KartuDekFokus(
-                akun = akunFokus,
-                statusSesi = petaSesi[akunFokus.id],
-                indeksUrutan = indeksAktif + 1,
-                saatBuka = { saatBukaAkun(akunFokus.id) },
-                saatTidurkan = { saatTidurkan(akunFokus.id, akunFokus.alias) },
-                saatUbah = { saatUbahAkun(akunFokus.id) },
-                saatMintaHapus = { saatHapusAkun(akunFokus) },
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.BottomCenter)
-                    .zIndex(3f)
-                    .graphicsLayer { translationX = geserAnimasi * 0.45f },
-            )
+                    .fillMaxSize()
+                    .zIndex(10f - abs(offset))
+                    .graphicsLayer {
+                        val absOff = abs(offset)
+                        if (offset < 0f) {
+                            // Kartu yang sedang digeser keluar ke kiri ikut jari dengan kemiringan natural.
+                            translationX = offset * size.width * 0.14f
+                            rotationZ = (offset * 5.5f).coerceAtLeast(-7f)
+                            alpha = (1f + offset * 0.35f).coerceIn(0f, 1f)
+                        } else {
+                            // Kartu di belakang ditumpuk tepat di belakang kartu depan ala Apple Wallet.
+                            translationX = -(offset * size.width)
+                            val skala = (1f - offset * 0.055f).coerceAtLeast(0.84f)
+                            scaleX = skala
+                            scaleY = skala
+                            translationY = -(offset * 15.dp.toPx())
+                            alpha = if (absOff > 2.6f) 0f else (1f - offset * 0.14f).coerceIn(0f, 1f)
+                        }
+                    },
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                KartuDekFokus(
+                    akun = akun,
+                    statusSesi = petaSesi[akun.id],
+                    resourceMuse = res,
+                    indeksUrutan = halaman + 1,
+                    saatBuka = { saatBukaAkun(akun.id) },
+                    saatTidurkan = { saatTidurkan(akun.id, akun.alias) },
+                    saatUbah = { saatUbahAkun(akun.id) },
+                    saatMintaHapus = { saatHapusAkun(akun) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                val maksTitik = daftarAkun.size.coerceAtMost(6)
+                val maksTitik = daftarAkun.size.coerceAtMost(8)
                 for (i in 0 until maksTitik) {
                     val aktif = (indeksAktif % maksTitik) == i
                     Box(
@@ -499,7 +489,7 @@ private fun TumpukanKartuMuse(
                             .width(if (aktif) 24.dp else 7.dp)
                             .height(6.dp)
                             .clip(RoundedCornerShape(999.dp))
-                            .background(if (aktif) token.aksenUtama else token.batasHalus),
+                            .background(if (aktif) token.aksenTint else token.batasHalus),
                     )
                 }
             }
@@ -509,24 +499,26 @@ private fun TumpukanKartuMuse(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = "${indeksAktif + 1} / ${daftarAkun.size}",
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = "${indeksAktif + 1}/${daftarAkun.size}",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                     color = token.teksSekunder,
                 )
                 TombolNavigasiDek(
                     ikon = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                     deskripsi = "Kartu sebelumnya",
-                    aktif = daftarAkun.size > 1,
+                    aktif = daftarAkun.size > 1 && indeksAktif > 0,
                     saatKlik = {
-                        saatUbahIndeks((indeksAktif - 1 + daftarAkun.size) % daftarAkun.size)
+                        val target = (indeksAktif - 1).coerceAtLeast(0)
+                        scope.launch { pagerState.animateScrollToPage(target) }
                     },
                 )
                 TombolNavigasiDek(
                     ikon = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                     deskripsi = "Kartu berikutnya",
-                    aktif = daftarAkun.size > 1,
+                    aktif = daftarAkun.size > 1 && indeksAktif < daftarAkun.lastIndex,
                     saatKlik = {
-                        saatUbahIndeks((indeksAktif + 1) % daftarAkun.size)
+                        val target = (indeksAktif + 1).coerceAtMost(daftarAkun.lastIndex)
+                        scope.launch { pagerState.animateScrollToPage(target) }
                     },
                 )
             }
@@ -538,6 +530,7 @@ private fun TumpukanKartuMuse(
 private fun KartuDekFokus(
     akun: AkunMuse,
     statusSesi: StatusSesiAktif?,
+    resourceMuse: InfoResourceMuse?,
     indeksUrutan: Int,
     saatBuka: () -> Unit,
     saatTidurkan: () -> Unit,
@@ -546,7 +539,7 @@ private fun KartuDekFokus(
     modifier: Modifier = Modifier,
 ) {
     val kodeMonogram = remember(akun.alias, indeksUrutan) { buatMonogramPendek(akun.alias, indeksUrutan) }
-    val bentuk = RoundedCornerShape(24.dp)
+    val bentuk = RoundedCornerShape(26.dp)
     var menuTerbuka by remember { mutableStateOf(false) }
 
     val gradien = Brush.linearGradient(
@@ -556,14 +549,38 @@ private fun KartuDekFokus(
         ),
     )
 
+    val infoBarisUtamaBawah = buildString {
+        if (resourceMuse?.persenKuotaMingguan != null) {
+            append("Sisa ${resourceMuse.persenKuotaMingguan}% • Weekly")
+        } else if (resourceMuse?.statusVm?.isNotBlank() == true) {
+            append("VM ${resourceMuse.statusVm}")
+            if (resourceMuse.tipeVm.isNotBlank()) append(" • ${formatTipeVmPendek(resourceMuse.tipeVm)}")
+        } else if (statusSesi != null) {
+            append("Aktif Slot ${statusSesi.indeksSlot + 1}")
+            if (statusSesi.ramPssMb > 0f) append(" • ${statusSesi.ramPssMb.toInt()} MB")
+        } else {
+            append("Siaga • ${akun.modePeramban.label}")
+        }
+    }
+
+    val infoBarisKeduaBawah = buildString {
+        when {
+            resourceMuse?.infoKuotaEkstra?.isNotBlank() == true -> append(resourceMuse.infoKuotaEkstra)
+            statusSesi != null && statusSesi.ramPssMb > 0f ->
+                append("RAM ${statusSesi.ramPssMb.toInt()} MB • ${akun.proxy.ringkasan()}")
+            akun.catatan.isNotBlank() -> append("${akun.proxy.ringkasan()} • ${akun.catatan}")
+            else -> append("${akun.proxy.ringkasan()} • ${akun.jumlahDibuka}x dibuka")
+        }
+    }
+
     Box(
         modifier = modifier
-            .height(216.dp)
+            .height(218.dp)
             .shadow(
-                elevation = 14.dp,
+                elevation = 12.dp,
                 shape = bentuk,
-                ambientColor = Color.Black.copy(alpha = 0.22f),
-                spotColor = Color.Black.copy(alpha = 0.25f),
+                ambientColor = Color.Black.copy(alpha = 0.24f),
+                spotColor = Color.Black.copy(alpha = 0.28f),
             )
             .clip(bentuk)
             .background(brush = gradien)
@@ -572,14 +589,14 @@ private fun KartuDekFokus(
         Text(
             text = kodeMonogram,
             style = MaterialTheme.typography.displaySmall.copy(
-                fontSize = 66.sp,
+                fontSize = 68.sp,
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = (-2).sp,
             ),
             color = Color.White.copy(alpha = 0.14f),
             modifier = Modifier
                 .align(Alignment.CenterEnd)
-                .padding(end = 22.dp, bottom = 24.dp),
+                .padding(end = 22.dp, bottom = 26.dp),
         )
 
         Column(
@@ -592,25 +609,22 @@ private fun KartuDekFokus(
                     .padding(start = 18.dp, end = 12.dp, top = 18.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.88f))
-                        .border(2.dp, Color.White.copy(alpha = 0.35f), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = kodeMonogram,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = Color(akun.warnaPenanda.kodeHex),
-                    )
-                }
+                AvatarAkunMuse(
+                    nama = akun.alias,
+                    warnaHex = akun.warnaPenanda.kodeHex,
+                    aktif = statusSesi != null,
+                    pathAvatarLokal = resourceMuse?.pathAvatarLokal.orEmpty(),
+                    ukuran = 52.dp,
+                    warnaBingkai = Color.White.copy(alpha = 0.72f),
+                )
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = akun.alias,
-                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
                         color = Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -618,7 +632,7 @@ private fun KartuDekFokus(
                     Text(
                         text = akun.email.ifBlank { akun.urlAwal.removePrefix("https://") },
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.84f),
+                        color = Color.White.copy(alpha = 0.90f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -674,31 +688,29 @@ private fun KartuDekFokus(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color.Black.copy(alpha = 0.16f))
+                    .background(Color.Black.copy(alpha = 0.24f))
                     .padding(horizontal = 18.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (statusSesi != null) {
-                            "Aktif di Slot ${statusSesi.indeksSlot + 1} - ${akun.modePeramban.label}"
-                        } else {
-                            "Siaga - ${akun.modePeramban.label}"
-                        },
-                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
+                        text = infoBarisUtamaBawah,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 15.sp,
+                            fontFeatureSettings = "tnum",
+                        ),
                         color = Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = if (akun.catatan.isNotBlank()) {
-                            "${akun.proxy.ringkasan()} - ${akun.catatan}"
-                        } else {
-                            "${akun.proxy.ringkasan()} - ${akun.jumlahDibuka}x dibuka"
-                        },
-                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
-                        color = Color.White.copy(alpha = 0.86f),
+                        text = infoBarisKeduaBawah,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = 13.sp,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = Color.White.copy(alpha = 0.90f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -706,7 +718,7 @@ private fun KartuDekFokus(
                 Spacer(modifier = Modifier.width(12.dp))
                 Surface(
                     onClick = saatBuka,
-                    modifier = Modifier.size(46.dp),
+                    modifier = Modifier.size(44.dp),
                     shape = CircleShape,
                     color = Color.White,
                     shadowElevation = 2.dp,
@@ -715,7 +727,7 @@ private fun KartuDekFokus(
                         Icon(
                             imageVector = Icons.Rounded.NorthEast,
                             contentDescription = "Buka Muse untuk ${akun.alias}",
-                            tint = Color(0xFF0F172A),
+                            tint = Color(0xFF0B0F17),
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -739,13 +751,13 @@ private fun TombolNavigasiDek(
         modifier = Modifier.size(40.dp),
         shape = CircleShape,
         color = token.kartuUtama,
-        border = BorderStroke(1.dp, token.batasHalus),
+        border = BorderStroke(0.5.dp, token.batasHalus),
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = ikon,
                 contentDescription = deskripsi,
-                tint = if (aktif) token.teksUtama else token.teksSekunder.copy(alpha = 0.4f),
+                tint = if (aktif) token.teksUtama else token.teksSekunder.copy(alpha = 0.35f),
                 modifier = Modifier.size(20.dp),
             )
         }
@@ -757,6 +769,7 @@ private fun SeksiSemuaKartu(
     daftarAkun: List<AkunMuse>,
     indeksAktif: Int,
     petaSesi: Map<String, StatusSesiAktif>,
+    petaResource: Map<String, InfoResourceMuse>,
     saatPilihKartu: (Int) -> Unit,
     saatBukaAkun: (String) -> Unit,
 ) {
@@ -775,7 +788,7 @@ private fun SeksiSemuaKartu(
                 color = token.teksSekunder,
             )
             Text(
-                text = "Geser kartu atau ketuk",
+                text = "Geser dek atau ketuk",
                 style = MaterialTheme.typography.labelMedium,
                 color = token.teksSekunder,
             )
@@ -790,16 +803,25 @@ private fun SeksiSemuaKartu(
                 key = { _, akun -> akun.id },
             ) { indeks, akun ->
                 val terpilih = indeks == indeksAktif
-                val aktifDiRam = petaSesi.containsKey(akun.id)
-                val monogram = remember(akun.alias, indeks) { buatMonogramPendek(akun.alias, indeks + 1) }
+                val sesi = petaSesi[akun.id]
+                val res = petaResource[akun.id]
+                val aktifDiRam = sesi != null
+
+                val infoKecil = when {
+                    res?.persenKuotaMingguan != null -> "Sisa ${res.persenKuotaMingguan}%"
+                    aktifDiRam && sesi.ramPssMb > 0f -> "${sesi.ramPssMb.toInt()} MB RAM"
+                    aktifDiRam -> "Aktif di RAM"
+                    res?.statusVm?.isNotBlank() == true -> "VM ${res.statusVm}"
+                    else -> "${akun.jumlahDibuka}x dibuka"
+                }
 
                 Surface(
                     onClick = { saatPilihKartu(indeks) },
-                    modifier = Modifier.width(126.dp),
-                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.width(136.dp),
+                    shape = RoundedCornerShape(20.dp),
                     color = token.kartuUtama,
                     border = BorderStroke(
-                        width = if (terpilih) 1.5.dp else 1.dp,
+                        width = if (terpilih) 1.5.dp else 0.5.dp,
                         color = if (terpilih) Color(akun.warnaPenanda.kodeHex) else token.batasHalus,
                     ),
                 ) {
@@ -812,33 +834,13 @@ private fun SeksiSemuaKartu(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Box(modifier = Modifier.size(38.dp)) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(akun.warnaPenanda.kodeHex).copy(alpha = 0.16f)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = monogram,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = Color(akun.warnaPenanda.kodeHex),
-                                    )
-                                }
-                                if (aktifDiRam) {
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.BottomEnd)
-                                            .size(11.dp)
-                                            .clip(CircleShape)
-                                            .background(token.kartuUtama)
-                                            .padding(1.5.dp)
-                                            .clip(CircleShape)
-                                            .background(token.hijauTeks),
-                                    )
-                                }
-                            }
+                            AvatarAkunMuse(
+                                nama = akun.alias,
+                                warnaHex = akun.warnaPenanda.kodeHex,
+                                aktif = aktifDiRam,
+                                pathAvatarLokal = res?.pathAvatarLokal.orEmpty(),
+                                ukuran = 40.dp,
+                            )
 
                             Surface(
                                 onClick = { saatBukaAkun(akun.id) },
@@ -866,8 +868,8 @@ private fun SeksiSemuaKartu(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = if (aktifDiRam) "Aktif di RAM" else "${akun.jumlahDibuka}x dibuka",
-                                style = MaterialTheme.typography.labelMedium,
+                                text = infoKecil,
+                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                 color = if (aktifDiRam) token.hijauTeks else token.teksSekunder,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -896,7 +898,7 @@ private fun KartuStatusKosongBeranda(
             Icon(
                 imageVector = Icons.Rounded.Language,
                 contentDescription = null,
-                tint = token.aksenUtama,
+                tint = token.aksenTint,
                 modifier = Modifier.size(26.dp),
             )
         }
@@ -932,4 +934,10 @@ private fun buatMonogramPendek(alias: String, urutan: Int): String {
             "${kata[0].first().uppercaseChar()}${kata[1].first().uppercaseChar()}"
         else -> kata[0].take(2).uppercase()
     }
+}
+
+private fun formatTipeVmPendek(tipe: String): String = when {
+    tipe.equals("hatch_cvm", ignoreCase = true) -> "CVM"
+    tipe.equals("hatch_vm", ignoreCase = true) -> "Standard VM"
+    else -> tipe
 }

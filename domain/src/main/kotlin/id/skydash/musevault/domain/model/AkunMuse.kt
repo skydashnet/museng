@@ -75,6 +75,20 @@ data class StatusSesiAktif(
     val pid: Int,
     val namaProses: String,
     val dibukaPadaMillis: Long,
+    val ramPssMb: Float = 0f,
+)
+
+data class InfoResourceMuse(
+    val idAkun: String,
+    val pathAvatarLokal: String = "",
+    val urlAvatarAsal: String = "",
+    val idVm: String = "",
+    val tipeVm: String = "",
+    val statusVm: String = "",
+    val persenKuotaMingguan: Int? = null,
+    val infoResetMingguan: String = "",
+    val infoKuotaEkstra: String = "",
+    val sinkronPadaMillis: Long = 0L,
 )
 
 data class HasilUjiProxy(

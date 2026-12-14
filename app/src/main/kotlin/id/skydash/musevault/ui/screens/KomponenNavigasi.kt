@@ -1,8 +1,13 @@
 package id.skydash.musevault.ui.screens
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,12 +29,17 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import id.skydash.musevault.designsystem.LocalTokenMuse
 
@@ -48,71 +58,95 @@ fun BilahNavigasiUtama(
     modifier: Modifier = Modifier,
 ) {
     val token = LocalTokenMuse.current
-    val bentukDok = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    val haptik = LocalHapticFeedback.current
+    val bentukKapsul = RoundedCornerShape(32.dp)
+    val interaksiTambah = remember { MutableInteractionSource() }
+    val tekanTambah by interaksiTambah.collectIsPressedAsState()
+    val skalaTambah by animateFloatAsState(
+        targetValue = if (tekanTambah) 0.90f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "skalaTambahNav",
+    )
 
-    Surface(
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .shadow(
-                elevation = if (token.gelap) 0.dp else 12.dp,
-                shape = bentukDok,
-                ambientColor = Color.Black.copy(alpha = 0.08f),
-                spotColor = Color.Black.copy(alpha = 0.10f),
-            ),
-        shape = bentukDok,
-        color = token.kacaLatar,
-        border = androidx.compose.foundation.BorderStroke(1.dp, token.batasHalus),
-        tonalElevation = 0.dp,
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
-        Row(
+        Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceAround,
-            verticalAlignment = Alignment.CenterVertically,
+                .shadow(
+                    elevation = if (token.gelap) 8.dp else 16.dp,
+                    shape = bentukKapsul,
+                    ambientColor = Color.Black.copy(alpha = 0.14f),
+                    spotColor = Color.Black.copy(alpha = 0.16f),
+                ),
+            shape = bentukKapsul,
+            color = token.kacaLatar,
+            border = BorderStroke(0.75.dp, token.batasHalus.copy(alpha = 0.85f)),
+            tonalElevation = 0.dp,
         ) {
-            ItemNavigasiBawah(
-                ikon = Icons.Rounded.Home,
-                deskripsi = "Beranda",
-                terpilih = tabAktif == TabUtama.BERANDA,
-                saatKlik = { saatPilihTab(TabUtama.BERANDA) },
-            )
-            ItemNavigasiBawah(
-                ikon = Icons.Rounded.QueryStats,
-                deskripsi = "Monitor",
-                terpilih = tabAktif == TabUtama.MONITOR,
-                saatKlik = { saatPilihTab(TabUtama.MONITOR) },
-            )
-
-            Box(
+            Row(
                 modifier = Modifier
-                    .size(54.dp)
-                    .clip(CircleShape)
-                    .background(token.aksenUtama)
-                    .clickable(onClick = saatTambahAkun),
-                contentAlignment = Alignment.Center,
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.SpaceAround,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Add,
-                    contentDescription = "Tambah akun Muse baru",
-                    tint = token.teksPadaAksen,
-                    modifier = Modifier.size(26.dp),
+                ItemNavigasiBawah(
+                    ikon = Icons.Rounded.Home,
+                    deskripsi = "Beranda",
+                    terpilih = tabAktif == TabUtama.BERANDA,
+                    saatKlik = { saatPilihTab(TabUtama.BERANDA) },
+                )
+                ItemNavigasiBawah(
+                    ikon = Icons.Rounded.QueryStats,
+                    deskripsi = "Monitor",
+                    terpilih = tabAktif == TabUtama.MONITOR,
+                    saatKlik = { saatPilihTab(TabUtama.MONITOR) },
+                )
+
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .graphicsLayer {
+                            scaleX = skalaTambah
+                            scaleY = skalaTambah
+                        }
+                        .clip(CircleShape)
+                        .background(token.aksenUtama)
+                        .clickable(
+                            interactionSource = interaksiTambah,
+                            indication = null,
+                        ) {
+                            haptik.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            saatTambahAkun()
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = "Tambah akun Muse baru",
+                        tint = token.teksPadaAksen,
+                        modifier = Modifier.size(25.dp),
+                    )
+                }
+
+                ItemNavigasiBawah(
+                    ikon = Icons.Rounded.Memory,
+                    deskripsi = "Sesi dan RAM",
+                    terpilih = tabAktif == TabUtama.SESI_RAM,
+                    saatKlik = { saatPilihTab(TabUtama.SESI_RAM) },
+                )
+                ItemNavigasiBawah(
+                    ikon = Icons.Rounded.Settings,
+                    deskripsi = "Pengaturan",
+                    terpilih = tabAktif == TabUtama.PENGATURAN,
+                    saatKlik = { saatPilihTab(TabUtama.PENGATURAN) },
                 )
             }
-
-            ItemNavigasiBawah(
-                ikon = Icons.Rounded.Memory,
-                deskripsi = "Sesi dan RAM",
-                terpilih = tabAktif == TabUtama.SESI_RAM,
-                saatKlik = { saatPilihTab(TabUtama.SESI_RAM) },
-            )
-            ItemNavigasiBawah(
-                ikon = Icons.Rounded.Settings,
-                deskripsi = "Pengaturan",
-                terpilih = tabAktif == TabUtama.PENGATURAN,
-                saatKlik = { saatPilihTab(TabUtama.PENGATURAN) },
-            )
         }
     }
 }
@@ -125,26 +159,40 @@ private fun ItemNavigasiBawah(
     saatKlik: () -> Unit,
 ) {
     val token = LocalTokenMuse.current
+    val haptik = LocalHapticFeedback.current
+    val skala by animateFloatAsState(
+        targetValue = if (terpilih) 1.06f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "skalaTab",
+    )
+
     Column(
         modifier = Modifier
             .size(48.dp)
+            .graphicsLayer {
+                scaleX = skala
+                scaleY = skala
+            }
             .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = saatKlik),
+            .clickable {
+                haptik.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                saatKlik()
+            },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         Icon(
             imageVector = ikon,
             contentDescription = deskripsi,
-            tint = if (terpilih) token.teksUtama else token.teksSekunder,
-            modifier = Modifier.size(24.dp),
+            tint = if (terpilih) token.aksenTint else token.teksSekunder,
+            modifier = Modifier.size(23.dp),
         )
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(3.dp))
         Box(
             modifier = Modifier
-                .size(5.dp)
+                .size(4.5.dp)
                 .clip(CircleShape)
-                .background(if (terpilih) token.aksenUtama else Color.Transparent),
+                .background(if (terpilih) token.aksenTint else Color.Transparent),
         )
     }
 }

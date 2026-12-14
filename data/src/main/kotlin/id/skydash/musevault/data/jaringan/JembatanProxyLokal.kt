@@ -26,6 +26,7 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class JembatanProxyLokal(
     private val proxyUpstream: KonfigurasiProxy,
+    private val saatKesalahanRelay: ((String) -> Unit)? = null,
 ) {
     @Volatile
     private var berjalan = false
@@ -130,7 +131,9 @@ class JembatanProxyLokal(
                 val hasilUpstream = sambungKeTujuanLewatUpstream(hostTujuan, portTujuan)
                 val upstream = hasilUpstream.soket
                 if (upstream == null) {
-                    kesalahanTerakhir = hasilUpstream.alasanGagal ?: "Gagal membuka tunnel upstream"
+                    val pesanGagal = hasilUpstream.alasanGagal ?: "Gagal membuka tunnel upstream"
+                    kesalahanTerakhir = pesanGagal
+                    saatKesalahanRelay?.invoke("CONNECT $hostTujuan:$portTujuan gagal: $pesanGagal")
                     runCatching {
                         keluaranKlien.write("$versiHttp 502 Bad Gateway\r\nConnection: close\r\n\r\n".toByteArray())
                         keluaranKlien.flush()
@@ -190,7 +193,9 @@ class JembatanProxyLokal(
             }
         } catch (error: IOException) {
             if (berjalan) {
-                kesalahanTerakhir = error.message ?: "Gangguan koneksi relay"
+                val pesan = error.message ?: "Gangguan koneksi relay"
+                kesalahanTerakhir = pesan
+                saatKesalahanRelay?.invoke("Relay IO error: $pesan")
             }
         } catch (_: Throwable) {
             // Abaikan error tak terduga per koneksi agar loop relay tetap hidup.
@@ -206,7 +211,7 @@ class JembatanProxyLokal(
     )
 
     private fun sambungKeTujuanLewatUpstream(hostTujuan: String, portTujuan: Int): HasilSambungUpstream {
-        val jedaUlangMs = longArrayOf(0L, 250L, 600L)
+        val jedaUlangMs = longArrayOf(0L, 250L, 650L, 1200L)
         var alasanTerakhir: String? = null
 
         for (indeks in jedaUlangMs.indices) {

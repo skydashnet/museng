@@ -13,7 +13,9 @@ import android.os.Message
 import android.os.Process
 import android.system.Os
 import android.util.Base64
+import android.util.Log
 import android.view.ViewGroup
+import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.HttpAuthHandler
 import android.webkit.JavascriptInterface
@@ -23,7 +25,9 @@ import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
@@ -35,11 +39,16 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateIntOffsetAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -49,6 +58,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -80,6 +90,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -88,7 +99,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -107,13 +122,14 @@ import id.skydash.musevault.core.KonstantaMuse
 import id.skydash.musevault.core.PemilihMimeWeb
 import id.skydash.musevault.core.PenguraiCookieSesi
 import id.skydash.musevault.data.jaringan.JembatanProxyLokal
-import id.skydash.musevault.designsystem.AvatarInisialAkun
+import id.skydash.musevault.designsystem.AvatarAkunMuse
 import id.skydash.musevault.designsystem.BilahKacaMengambang
 import id.skydash.musevault.designsystem.ChipStatusMuse
 import id.skydash.musevault.designsystem.LocalTokenMuse
 import id.skydash.musevault.designsystem.TemaMuseVault
 import id.skydash.musevault.designsystem.TombolUtamaMuse
 import id.skydash.musevault.domain.model.AkunMuse
+import id.skydash.musevault.domain.model.InfoResourceMuse
 import id.skydash.musevault.domain.model.JenisProxy
 import id.skydash.musevault.domain.model.KonfigurasiProxy
 import id.skydash.musevault.domain.model.ModePeramban
@@ -123,7 +139,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import kotlin.coroutines.resume
+import kotlin.math.roundToInt
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.Executor
@@ -297,6 +315,8 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
         var sedangPakaiRelayLokal by remember { mutableStateOf(false) }
         var sudahFallbackProxyLangsung by remember { mutableStateOf(false) }
         var kunciUlangRenderer by remember { mutableIntStateOf(0) }
+        val petaResource by wadah.penyimpanResourceMuse.amatiSemuaResource().collectAsStateWithLifecycle(initialValue = emptyMap())
+        val pathAvatarAktif = petaResource[idAkun]?.pathAvatarLokal.orEmpty()
 
         LaunchedEffect(idAkun) {
             statusMuatData = true
@@ -489,145 +509,238 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                             )
                         }
 
-                        Column(
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(14.dp),
-                            horizontalAlignment = Alignment.End,
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            AnimatedVisibility(visible = bilahDiperluas) {
-                                BilahKacaMengambang {
-                                    IconButton(
-                                        onClick = ::kembaliKeBrankas,
-                                        modifier = Modifier.size(44.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Home,
-                                            contentDescription = "Kembali ke Brankas",
-                                            tint = token.teksUtama,
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = { webViewUtama?.reload() },
-                                        modifier = Modifier.size(44.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Refresh,
-                                            contentDescription = "Muat ulang halaman",
-                                            tint = token.teksUtama,
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            modeDesktop = !modeDesktop
-                                            webViewUtama?.reload()
-                                        },
-                                        modifier = Modifier.size(44.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = if (modeDesktop) Icons.Rounded.PhoneAndroid else Icons.Rounded.Computer,
-                                            contentDescription = if (modeDesktop) "Pindah ke mode mobile" else "Pindah ke mode desktop",
-                                            tint = token.aksenUtama,
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            scope.launch {
-                                                val ambil = wadah.gudangAkunLokal.ambilSemuaAkun()
-                                                if (ambil is Hasil.Sukses) {
-                                                    daftarSemuaAkun = ambil.data
-                                                }
-                                                lembarPindahAkun = true
-                                            }
-                                        },
-                                        modifier = Modifier.size(44.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.SwapHoriz,
-                                            contentDescription = "Pindah ke akun lain",
-                                            tint = token.teksUtama,
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            bilahDiperluas = false
-                                            android.webkit.WebStorage.getInstance().deleteAllData()
-                                            CookieManager.getInstance().removeAllCookies {
-                                                CookieManager.getInstance().flush()
-                                                if (akun.proxy.aktif) {
-                                                    webViewUtama?.loadUrl(
-                                                        akun.urlAwal,
-                                                        mapOf("Accept-Language" to "en-US,en;q=0.9"),
-                                                    )
-                                                } else {
-                                                    webViewUtama?.loadUrl(akun.urlAwal)
-                                                }
-                                                Toast.makeText(
-                                                    this@AktivitasPerambanMuse,
-                                                    "Cookie sesi dibersihkan dan dimuat ulang.",
-                                                    Toast.LENGTH_SHORT,
-                                                ).show()
-                                            }
-                                        },
-                                        modifier = Modifier.size(44.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.RestartAlt,
-                                            contentDescription = "Reset cookie sesi ini",
-                                            tint = token.amberTeks,
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            scope.launch {
-                                                wadah.kelolaSesi.tidurkanSesi(idAkun)
-                                                kembaliKeBrankas()
-                                                finishAndRemoveTask()
-                                                Process.killProcess(Process.myPid())
-                                            }
-                                        },
-                                        modifier = Modifier.size(44.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Bedtime,
-                                            contentDescription = "Tidurkan sesi dan bebaskan RAM",
-                                            tint = token.merahTeks,
-                                        )
-                                    }
-                                }
+                        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                            val densitas = LocalDensity.current
+                            val lebarKontainerPx = with(densitas) { maxWidth.toPx() }
+                            val tinggiKontainerPx = with(densitas) { maxHeight.toPx() }
+                            val marginPx = with(densitas) { 12.dp.toPx() }
+                            val prefsFab = remember { getSharedPreferences("musevault_fab_pos", MODE_PRIVATE) }
+
+                            var diKanan by remember { mutableStateOf(prefsFab.getBoolean("di_kanan", true)) }
+                            var fraksiY by remember { mutableFloatStateOf(prefsFab.getFloat("fraksi_y", 0.76f).coerceIn(0.06f, 0.88f)) }
+                            var lebarPanelPx by remember { mutableFloatStateOf(with(densitas) { 200.dp.toPx() }) }
+                            var tinggiPanelPx by remember { mutableFloatStateOf(with(densitas) { 56.dp.toPx() }) }
+                            var sedangGeser by remember { mutableStateOf(false) }
+                            var geserManualX by remember { mutableFloatStateOf(0f) }
+                            var geserManualY by remember { mutableFloatStateOf(0f) }
+
+                            val batasMaksX = (lebarKontainerPx - lebarPanelPx - marginPx).coerceAtLeast(marginPx)
+                            val batasMaksY = (tinggiKontainerPx - tinggiPanelPx - marginPx).coerceAtLeast(marginPx)
+                            val targetDockX = if (sedangGeser) {
+                                geserManualX.coerceIn(marginPx, batasMaksX)
+                            } else {
+                                if (diKanan) batasMaksX else marginPx
+                            }
+                            val targetDockY = if (sedangGeser) {
+                                geserManualY.coerceIn(marginPx, batasMaksY)
+                            } else {
+                                (tinggiKontainerPx * fraksiY).coerceIn(marginPx, batasMaksY)
                             }
 
-                            BilahKacaMengambang(
-                                modifier = Modifier.clickable { bilahDiperluas = !bilahDiperluas },
+                            val offsetDockAnim by animateIntOffsetAsState(
+                                targetValue = IntOffset(targetDockX.roundToInt(), targetDockY.roundToInt()),
+                                animationSpec = spring(
+                                    dampingRatio = 0.76f,
+                                    stiffness = Spring.StiffnessMediumLow,
+                                ),
+                                label = "posisiKapsulWebView",
+                            )
+                            val bukaKeAtas = targetDockY > (tinggiKontainerPx * 0.45f)
+
+                            Column(
+                                modifier = Modifier
+                                    .offset {
+                                        if (sedangGeser) {
+                                            IntOffset(targetDockX.roundToInt(), targetDockY.roundToInt())
+                                        } else {
+                                            offsetDockAnim
+                                        }
+                                    }
+                                    .onSizeChanged { ukuran ->
+                                        lebarPanelPx = ukuran.width.toFloat()
+                                        tinggiPanelPx = ukuran.height.toFloat()
+                                    },
+                                horizontalAlignment = if (diKanan) Alignment.End else Alignment.Start,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                AvatarInisialAkun(
-                                    nama = akun.alias,
-                                    warnaHex = akun.warnaPenanda.kodeHex,
-                                    aktif = true,
-                                    modifier = Modifier.size(34.dp),
-                                )
-                                Column(modifier = Modifier.width(108.dp)) {
-                                    Text(
-                                        text = akun.alias,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = token.teksUtama,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                                val panelToolbar: @Composable () -> Unit = {
+                                    AnimatedVisibility(visible = bilahDiperluas) {
+                                        BilahKacaMengambang {
+                                            IconButton(
+                                                onClick = ::kembaliKeBrankas,
+                                                modifier = Modifier.size(44.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Home,
+                                                    contentDescription = "Kembali ke Brankas",
+                                                    tint = token.teksUtama,
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = { webViewUtama?.reload() },
+                                                modifier = Modifier.size(44.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Refresh,
+                                                    contentDescription = "Muat ulang halaman",
+                                                    tint = token.teksUtama,
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    modeDesktop = !modeDesktop
+                                                    webViewUtama?.reload()
+                                                },
+                                                modifier = Modifier.size(44.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (modeDesktop) Icons.Rounded.PhoneAndroid else Icons.Rounded.Computer,
+                                                    contentDescription = if (modeDesktop) "Pindah ke mode mobile" else "Pindah ke mode desktop",
+                                                    tint = token.aksenTint,
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    scope.launch {
+                                                        val ambil = wadah.gudangAkunLokal.ambilSemuaAkun()
+                                                        if (ambil is Hasil.Sukses) {
+                                                            daftarSemuaAkun = ambil.data
+                                                        }
+                                                        lembarPindahAkun = true
+                                                    }
+                                                },
+                                                modifier = Modifier.size(44.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.SwapHoriz,
+                                                    contentDescription = "Pindah ke akun lain",
+                                                    tint = token.teksUtama,
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    bilahDiperluas = false
+                                                    WebStorage.getInstance().deleteAllData()
+                                                    CookieManager.getInstance().removeAllCookies {
+                                                        CookieManager.getInstance().flush()
+                                                        if (akun.proxy.aktif) {
+                                                            webViewUtama?.loadUrl(
+                                                                akun.urlAwal,
+                                                                mapOf("Accept-Language" to "en-US,en;q=0.9"),
+                                                            )
+                                                        } else {
+                                                            webViewUtama?.loadUrl(akun.urlAwal)
+                                                        }
+                                                        Toast.makeText(
+                                                            this@AktivitasPerambanMuse,
+                                                            "Cookie sesi dibersihkan dan dimuat ulang.",
+                                                            Toast.LENGTH_SHORT,
+                                                        ).show()
+                                                    }
+                                                },
+                                                modifier = Modifier.size(44.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.RestartAlt,
+                                                    contentDescription = "Reset cookie sesi ini",
+                                                    tint = token.amberTeks,
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    scope.launch {
+                                                        wadah.kelolaSesi.tidurkanSesi(idAkun)
+                                                        kembaliKeBrankas()
+                                                        finishAndRemoveTask()
+                                                        Process.killProcess(Process.myPid())
+                                                    }
+                                                },
+                                                modifier = Modifier.size(44.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Bedtime,
+                                                    contentDescription = "Tidurkan sesi dan bebaskan RAM",
+                                                    tint = token.merahTeks,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (bukaKeAtas) {
+                                    panelToolbar()
+                                }
+
+                                BilahKacaMengambang(
+                                    modifier = Modifier
+                                        .pointerInput(lebarKontainerPx, tinggiKontainerPx, lebarPanelPx, tinggiPanelPx) {
+                                            detectDragGestures(
+                                                onDragStart = {
+                                                    val xAwal = if (diKanan) batasMaksX else marginPx
+                                                    val yAwal = (tinggiKontainerPx * fraksiY).coerceIn(marginPx, batasMaksY)
+                                                    geserManualX = xAwal
+                                                    geserManualY = yAwal
+                                                    sedangGeser = true
+                                                },
+                                                onDrag = { change, dragAmount ->
+                                                    change.consume()
+                                                    geserManualX = (geserManualX + dragAmount.x).coerceIn(marginPx, batasMaksX)
+                                                    geserManualY = (geserManualY + dragAmount.y).coerceIn(marginPx, batasMaksY)
+                                                },
+                                                onDragEnd = {
+                                                    val tengahHandle = geserManualX + (lebarPanelPx / 2f)
+                                                    diKanan = tengahHandle >= (lebarKontainerPx / 2f)
+                                                    fraksiY = if (tinggiKontainerPx > 0f) {
+                                                        (geserManualY / tinggiKontainerPx).coerceIn(0.06f, 0.88f)
+                                                    } else {
+                                                        0.76f
+                                                    }
+                                                    sedangGeser = false
+                                                    prefsFab.edit()
+                                                        .putBoolean("di_kanan", diKanan)
+                                                        .putFloat("fraksi_y", fraksiY)
+                                                        .apply()
+                                                },
+                                                onDragCancel = {
+                                                    sedangGeser = false
+                                                },
+                                            )
+                                        }
+                                        .clickable { bilahDiperluas = !bilahDiperluas },
+                                ) {
+                                    AvatarAkunMuse(
+                                        nama = akun.alias,
+                                        warnaHex = akun.warnaPenanda.kodeHex,
+                                        aktif = true,
+                                        pathAvatarLokal = pathAvatarAktif,
+                                        ukuran = 34.dp,
                                     )
-                                    Text(
-                                        text = pesanProxy ?: "Slot ${indeksSlot + 1}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = token.teksSekunder,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                                    Column(modifier = Modifier.width(102.dp)) {
+                                        Text(
+                                            text = akun.alias,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = token.teksUtama,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = pesanProxy ?: "Slot ${indeksSlot + 1}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = token.teksSekunder,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = if (bilahDiperluas) Icons.Rounded.KeyboardArrowDown else Icons.Rounded.KeyboardArrowUp,
+                                        contentDescription = if (bilahDiperluas) "Tutup kontrol sesi" else "Buka kontrol sesi",
+                                        tint = token.teksUtama,
                                     )
                                 }
-                                Icon(
-                                    imageVector = if (bilahDiperluas) Icons.Rounded.KeyboardArrowDown else Icons.Rounded.KeyboardArrowUp,
-                                    contentDescription = if (bilahDiperluas) "Tutup kontrol sesi" else "Buka kontrol sesi",
-                                    tint = token.teksUtama,
-                                )
+
+                                if (!bukaKeAtas) {
+                                    panelToolbar()
+                                }
                             }
                         }
                     }
@@ -734,10 +847,11 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                                     .padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                AvatarInisialAkun(
+                                AvatarAkunMuse(
                                     nama = target.alias,
                                     warnaHex = target.warnaPenanda.kodeHex,
                                     aktif = sedangIni,
+                                    pathAvatarLokal = petaResource[target.id]?.pathAvatarLokal.orEmpty(),
                                 )
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
@@ -829,6 +943,7 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                     CookieManager.getInstance().flush()
                     if (PemilihMimeWeb.apakahOriginMuseDipercaya(url)) {
                         view?.evaluateJavascript(SKRIP_PENANGKAP_BLOB, null)
+                        view?.evaluateJavascript(SKRIP_EKSTRAK_RESOURCE, null)
                     }
                     saatProgress(100)
                 }
@@ -863,9 +978,13 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                     error: WebResourceError?,
                 ) {
                     super.onReceivedError(view, request, error)
+                    val kode = error?.errorCode ?: 0
+                    val deskripsi = error?.description?.toString().orEmpty()
+                    Log.w(
+                        TAG_WEB_DIAG,
+                        "onReceivedError main=${request?.isForMainFrame} kode=$kode desc=$deskripsi url=${ringkasUrlAman(request?.url)}",
+                    )
                     if (request?.isForMainFrame == true && akun.proxy.aktif) {
-                        val kode = error?.errorCode ?: 0
-                        val deskripsi = error?.description?.toString().orEmpty()
                         val terkaitProxy = kode == ERROR_CONNECT ||
                             kode == ERROR_PROXY_AUTHENTICATION ||
                             deskripsi.contains("ERR_PROXY", ignoreCase = true) ||
@@ -874,6 +993,19 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                             saatGagalProxyUtama(request.url?.toString(), deskripsi.ifBlank { "Kode $kode" })
                         }
                     }
+                }
+
+                override fun onReceivedHttpError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    errorResponse: WebResourceResponse?,
+                ) {
+                    super.onReceivedHttpError(view, request, errorResponse)
+                    val status = errorResponse?.statusCode ?: 0
+                    Log.w(
+                        TAG_WEB_DIAG,
+                        "onReceivedHttpError status=$status main=${request?.isForMainFrame} method=${request?.method} url=${ringkasUrlAman(request?.url)}",
+                    )
                 }
 
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
@@ -890,6 +1022,22 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
             }
 
             webChromeClient = object : WebChromeClient() {
+                override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                    if (consoleMessage != null && (
+                        consoleMessage.messageLevel() == ConsoleMessage.MessageLevel.ERROR ||
+                            consoleMessage.messageLevel() == ConsoleMessage.MessageLevel.WARNING
+                        )
+                    ) {
+                        val teks = consoleMessage.message().orEmpty().take(240)
+                        val sumber = consoleMessage.sourceId()?.substringBefore('?').orEmpty().takeLast(60)
+                        Log.w(
+                            TAG_WEB_DIAG,
+                            "JS[${consoleMessage.messageLevel()}] $sumber:${consoleMessage.lineNumber()} $teks",
+                        )
+                    }
+                    return super.onConsoleMessage(consoleMessage)
+                }
+
                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
                     saatProgress(newProgress)
                 }
@@ -1119,32 +1267,113 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                 }
             }
         }
+
+        @JavascriptInterface
+        fun simpanDataMuse(metaJson: String, avatarDataUrl: String) {
+            runOnUiThread {
+                val urlSekarang = webViewUtama?.url
+                val idTarget = idAkunAktif ?: return@runOnUiThread
+                if (!PemilihMimeWeb.apakahOriginMuseDipercaya(urlSekarang)) return@runOnUiThread
+                val wadah = (application as MuseApplication).wadah
+                lifecycleScope.launch(Dispatchers.IO) {
+                    val obj = runCatching { JSONObject(metaJson) }.getOrNull()
+                    if (obj != null) {
+                        val persen = obj.optInt("persenKuotaMingguan", -1).takeIf { it in 0..100 }
+                        val info = InfoResourceMuse(
+                            idAkun = idTarget,
+                            urlAvatarAsal = obj.optString("avatarUrl", ""),
+                            idVm = obj.optString("idVm", ""),
+                            tipeVm = obj.optString("tipeVm", ""),
+                            statusVm = obj.optString("statusVm", ""),
+                            persenKuotaMingguan = persen,
+                            infoResetMingguan = obj.optString("infoReset", ""),
+                            infoKuotaEkstra = obj.optString("infoEkstra", ""),
+                            sinkronPadaMillis = System.currentTimeMillis(),
+                        )
+                        wadah.penyimpanResourceMuse.simpanResource(info)
+                    }
+
+                    val indeksData = avatarDataUrl.indexOf("base64,")
+                    if (indeksData >= 0) {
+                        val base64Bersih = avatarDataUrl.substring(indeksData + 7)
+                        val bytes = runCatching { Base64.decode(base64Bersih, Base64.DEFAULT) }.getOrNull()
+                        if (bytes != null && bytes.size in 64..524288) {
+                            wadah.penyimpanResourceMuse.simpanAvatarByte(idTarget, bytes)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private suspend fun terapkanCookieImporJikaPerlu(akun: AkunMuse): Int {
         if (akun.cookieSesiMentah.isBlank() || akun.cookieSesiVersi <= 0L) return 0
         val prefs = getSharedPreferences("musevault_cookie_sync", MODE_PRIVATE)
-        val kunciVersi = "versi_${akun.id}"
+        val kunciVersi = "versi_v3_${akun.id}"
         val versiTerpasang = prefs.getLong(kunciVersi, 0L)
         if (akun.cookieSesiVersi <= versiTerpasang) return 0
 
         val daftarCookie = PenguraiCookieSesi.urai(akun.cookieSesiMentah, akun.urlAwal)
         if (daftarCookie.isEmpty()) return 0
 
-        return withContext(Dispatchers.Main) {
-            suspendCancellableCoroutine { lanjut ->
-                val cm = CookieManager.getInstance()
-                cm.setAcceptCookie(true)
-                cm.removeAllCookies {
-                    for (entri in daftarCookie) {
-                        cm.setCookie(entri.urlOrigin, PenguraiCookieSesi.buatHeaderSetCookie(entri))
-                    }
-                    cm.flush()
-                    prefs.edit().putLong(kunciVersi, akun.cookieSesiVersi).apply()
-                    if (lanjut.isActive) {
-                        lanjut.resume(daftarCookie.size)
-                    }
+        val cm = withContext(Dispatchers.Main) {
+            suspendCancellableCoroutine<CookieManager> { lanjut ->
+                WebStorage.getInstance().deleteAllData()
+                webViewUtama?.clearCache(true)
+                val mgr = CookieManager.getInstance()
+                mgr.setAcceptCookie(true)
+                mgr.removeAllCookies {
+                    if (lanjut.isActive) lanjut.resume(mgr)
                 }
+            }
+        }
+
+        var suksesHitung = 0
+        for (entri in daftarCookie) {
+            val headerUtama = PenguraiCookieSesi.buatHeaderSetCookie(entri)
+            var diterima = setSatuCookieAsync(cm, entri.urlOrigin, headerUtama)
+            if (!diterima) {
+                val namaAman = entri.nama.replace("\r", "").replace("\n", "").trim()
+                val nilaiAman = entri.nilai.replace("\r", "").replace("\n", "")
+                val pathAman = if (namaAman.startsWith("__Host-")) "/" else entri.path.ifBlank { "/" }
+                val domainBagian = if (!namaAman.startsWith("__Host-") && !entri.hostOnly && entri.domain.isNotBlank()) {
+                    "; Domain=${entri.domain.trim()}"
+                } else {
+                    ""
+                }
+                val amanBagian = if (entri.aman || namaAman.startsWith("__Host-") || namaAman.startsWith("__Secure-")) "; Secure" else ""
+                val httpBagian = if (entri.httpOnly) "; HttpOnly" else ""
+                val headerSederhana = "$namaAman=$nilaiAman; Path=$pathAman$domainBagian$amanBagian$httpBagian"
+                diterima = setSatuCookieAsync(cm, entri.urlOrigin, headerSederhana)
+                Log.w(TAG_WEB_DIAG, "Retry cookie ${entri.nama} sederhana: ok=$diterima")
+            }
+            if (diterima) suksesHitung++ else Log.w(TAG_WEB_DIAG, "Cookie ditolak CookieManager: ${entri.nama}")
+        }
+
+        withContext(Dispatchers.Main) {
+            cm.flush()
+            prefs.edit().putLong(kunciVersi, akun.cookieSesiVersi).apply()
+            val ringkasanKeys = cm.getCookie("https://muse.ai")
+                ?.split(";")
+                ?.mapNotNull { seg ->
+                    val eq = seg.indexOf('=')
+                    if (eq > 0) "${seg.substring(0, eq).trim()}(${seg.length - eq - 1})" else null
+                }
+                ?.joinToString(", ")
+                .orEmpty()
+            Log.w(TAG_WEB_DIAG, "Impor cookie v${akun.cookieSesiVersi}: $suksesHitung/${daftarCookie.size} sukses | muse.ai=[$ringkasanKeys]")
+        }
+        return suksesHitung
+    }
+
+    private suspend fun setSatuCookieAsync(
+        cm: CookieManager,
+        url: String,
+        header: String,
+    ): Boolean = withContext(Dispatchers.Main) {
+        suspendCancellableCoroutine { lanjut ->
+            cm.setCookie(url, header) { ok ->
+                if (lanjut.isActive) lanjut.resume(ok)
             }
         }
     }
@@ -1192,7 +1421,9 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
             // Set locale dan timezone proses sesi ke US agar Accept-Language, navigator.language, dan Intl timezone konsisten dengan proxy luar negeri.
             terapkanLingkunganUsSebelumWebView()
             withContext(Dispatchers.IO) {
-                val relay = JembatanProxyLokal(proxy)
+                val relay = JembatanProxyLokal(proxy) { pesan ->
+                    Log.w(TAG_PROXY_DIAG, pesan)
+                }
                 val port = relay.mulai()
                 val loopbackSiap = port > 0 && cekPortLoopbackAktif(port)
                 if (loopbackSiap) {
@@ -1260,9 +1491,16 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
         }.getOrDefault(false)
     }
 
+    private fun ringkasUrlAman(uri: Uri?): String {
+        if (uri == null) return "-"
+        val host = uri.host.orEmpty()
+        val path = uri.encodedPath.orEmpty()
+        return "${uri.scheme ?: ""}://$host$path".take(120)
+    }
+
     private fun kembaliKeBrankas() {
         val intent = Intent(this, MainActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
         }
         startActivity(intent)
     }
@@ -1283,11 +1521,14 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
         const val KUNCI_ID_AKUN = "kunci_id_akun"
         const val KUNCI_INDEKS_SLOT = "kunci_indeks_slot"
         const val KUNCI_PAKAI_PROXY = "kunci_pakai_proxy"
+        private const val TAG_WEB_DIAG = "MuseWebDiag"
+        private const val TAG_PROXY_DIAG = "MuseProxy"
         private const val ZONA_WAKTU_US = "America/New_York"
 
         private val ORIGIN_ANTI_BOCOR = setOf(
             "https://muse.ai",
             "https://*.muse.ai",
+            "https://*.metaaivm.com",
             "https://meta.com",
             "https://*.meta.com",
             "https://facebook.com",
@@ -1344,6 +1585,115 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                         reader.readAsDataURL(blob);
                     }).catch(function(){});
                 };
+            })();
+        """
+
+        private const val SKRIP_EKSTRAK_RESOURCE = """
+            (function() {
+                if (window.__museResourceWatcher) return;
+                window.__museResourceWatcher = true;
+                var __terakhirHash = '';
+                var __terakhirAvatarUrl = '';
+
+                function bacaMeta() {
+                    try {
+                        var init = window.__HATCH_GATEWAY_INIT__ || {};
+                        var htmlAwal = document.documentElement ? document.documentElement.innerHTML : '';
+                        var vmMatch = htmlAwal.match(/"vmName"\s*:\s*"([a-zA-Z0-9-]{8,64})"/);
+                        var idVm = init.vmName || (vmMatch ? vmMatch[1] : '');
+                        var tipeMatch = htmlAwal.match(/"vmType"\s*:\s*"([^"]+)"/);
+                        var tipeVm = tipeMatch ? tipeMatch[1] : '';
+
+                        var statusVm = '';
+                        var spans = document.querySelectorAll('span, div, button');
+                        for (var i = 0; i < Math.min(spans.length, 160); i++) {
+                            var el = spans[i];
+                            if (el.children.length > 1) continue;
+                            var txt = (el.textContent || '').trim();
+                            if (/^(Idle|Running|Active|Waking|Starting|Connecting|Offline|Unavailable|Thinking)$/i.test(txt)) {
+                                var r = el.getBoundingClientRect();
+                                if (r.top >= 0 && r.top < 260 && r.width > 12) {
+                                    statusVm = txt;
+                                    break;
+                                }
+                            }
+                        }
+
+                        var teksBadan = document.body ? (document.body.innerText || '') : '';
+                        var persen = -1;
+                        var mLeft = teksBadan.match(/(\d{1,3})\s*%\s*(?:left|remaining|sisa)/i);
+                        var mUsed = teksBadan.match(/(\d{1,3})\s*%\s*(?:used|digunakan)/i);
+                        if (mLeft) {
+                            persen = Math.max(0, Math.min(100, parseInt(mLeft[1], 10)));
+                        } else if (mUsed) {
+                            persen = Math.max(0, Math.min(100, 100 - parseInt(mUsed[1], 10)));
+                        }
+                        var mReset = teksBadan.match(/(?:Resets?|Reset)\s+[^\n]{3,32}/i);
+                        var infoReset = mReset ? mReset[0].trim() : '';
+                        var mExtra = teksBadan.match(/(?:Additional|Extra)[^\n]{0,48}/i);
+                        var infoEkstra = mExtra ? mExtra[0].trim() : '';
+
+                        var avatarImg = null;
+                        var imgs = document.querySelectorAll('img');
+                        for (var j = 0; j < imgs.length; j++) {
+                            var im = imgs[j];
+                            var src = im.currentSrc || im.src || '';
+                            if (!src || src.indexOf('logo') >= 0 || src.indexOf('.svg') >= 0) continue;
+                            var rect = im.getBoundingClientRect();
+                            if (rect.width >= 28 && rect.width <= 180 && rect.top >= 0 && rect.top < 360) {
+                                avatarImg = im;
+                                break;
+                            }
+                        }
+                        var avatarUrl = avatarImg ? (avatarImg.currentSrc || avatarImg.src || '') : '';
+
+                        var metaObj = {
+                            idVm: idVm,
+                            tipeVm: tipeVm,
+                            statusVm: statusVm,
+                            persenKuotaMingguan: persen,
+                            infoReset: infoReset,
+                            infoEkstra: infoEkstra,
+                            avatarUrl: avatarUrl
+                        };
+                        var hash = JSON.stringify(metaObj);
+                        if (hash !== __terakhirHash && window.MuseUnduhBridge) {
+                            __terakhirHash = hash;
+                            if (avatarUrl && avatarUrl !== __terakhirAvatarUrl) {
+                                __terakhirAvatarUrl = avatarUrl;
+                                fetch(avatarUrl, { credentials: 'include' }).then(function(resp) {
+                                    if (!resp.ok) throw new Error('img');
+                                    return resp.blob();
+                                }).then(function(blob) {
+                                    if (blob.size > 512000) throw new Error('big');
+                                    var fr = new FileReader();
+                                    fr.onloadend = function() {
+                                        window.MuseUnduhBridge.simpanDataMuse(hash, fr.result || '');
+                                    };
+                                    fr.readAsDataURL(blob);
+                                }).catch(function() {
+                                    try {
+                                        var c = document.createElement('canvas');
+                                        var w = Math.min(avatarImg.naturalWidth || 96, 160);
+                                        var h = Math.min(avatarImg.naturalHeight || 96, 160);
+                                        if (w > 0 && h > 0) {
+                                            c.width = w; c.height = h;
+                                            c.getContext('2d').drawImage(avatarImg, 0, 0, w, h);
+                                            window.MuseUnduhBridge.simpanDataMuse(hash, c.toDataURL('image/png'));
+                                            return;
+                                        }
+                                    } catch (e2) {}
+                                    window.MuseUnduhBridge.simpanDataMuse(hash, '');
+                                });
+                            } else {
+                                window.MuseUnduhBridge.simpanDataMuse(hash, '');
+                            }
+                        }
+                    } catch (e) {}
+                }
+
+                setTimeout(bacaMeta, 1400);
+                setInterval(bacaMeta, 4500);
             })();
         """
     }

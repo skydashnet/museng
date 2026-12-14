@@ -50,6 +50,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.skydash.musevault.BuildConfig
 import id.skydash.musevault.core.Hasil
 import id.skydash.musevault.designsystem.KartuPermukaan
+import id.skydash.musevault.designsystem.KontrolSegmenIos
 import id.skydash.musevault.designsystem.LocalTokenMuse
 import id.skydash.musevault.designsystem.TombolBulatHeader
 import id.skydash.musevault.designsystem.TombolSekunderMuse
@@ -139,16 +140,17 @@ fun LayarPengaturan(
         ) {
             Text(
                 text = "Pengaturan",
-                style = MaterialTheme.typography.headlineSmall.copy(
+                style = MaterialTheme.typography.displaySmall.copy(
                     fontWeight = FontWeight.Bold,
-                    fontSize = 26.sp,
+                    fontSize = 30.sp,
+                    letterSpacing = (-0.6).sp,
                 ),
                 color = token.teksUtama,
             )
             TombolBulatHeader(
                 ikon = Icons.Rounded.Add,
                 deskripsi = "Tambah akun baru",
-                warnaIkon = token.aksenUtama,
+                warnaIkon = token.aksenTint,
                 saatKlik = saatTambahAkun,
             )
         }
@@ -166,19 +168,11 @@ fun LayarPengaturan(
                         color = token.teksUtama,
                     )
                     Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        ModeTema.entries.forEach { mode ->
-                            PilihanSegmen(
-                                label = mode.label,
-                                dipilih = state.pengaturan.modeTema == mode,
-                                saatKlik = { viewModel.ubahTema(mode) },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
+                    KontrolSegmenIos(
+                        daftarLabel = ModeTema.entries.map { it.label },
+                        indeksTerpilih = ModeTema.entries.indexOf(state.pengaturan.modeTema).coerceAtLeast(0),
+                        saatPilih = { idx -> viewModel.ubahTema(ModeTema.entries[idx]) },
+                    )
                 }
 
                 KartuPermukaan(jarakDalam = PaddingValues(16.dp)) {

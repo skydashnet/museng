@@ -7,6 +7,7 @@ import id.skydash.musevault.core.Hasil
 import id.skydash.musevault.di.WadahAplikasi
 import id.skydash.musevault.domain.model.AkunMuse
 import id.skydash.musevault.domain.model.AktivitasHarian
+import id.skydash.musevault.domain.model.InfoResourceMuse
 import id.skydash.musevault.domain.model.StatusSesiAktif
 import id.skydash.musevault.domain.model.TelemetriSistem
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -22,6 +23,7 @@ import kotlinx.coroutines.launch
 data class MonitorUiState(
     val daftarAkun: List<AkunMuse> = emptyList(),
     val sesiAktif: Map<String, StatusSesiAktif> = emptyMap(),
+    val petaResource: Map<String, InfoResourceMuse> = emptyMap(),
     val telemetri: TelemetriSistem = TelemetriSistem(),
     val riwayat7Hari: List<AktivitasHarian> = emptyList(),
     val sedangMengukur: Boolean = true,
@@ -39,13 +41,14 @@ class MonitorViewModel(
     val uiState: StateFlow<MonitorUiState> = combine(
         wadah.amatiDaftarAkun(),
         wadah.kelolaSesi.amatiSesiAktif(),
+        wadah.penyimpanResourceMuse.amatiSemuaResource(),
         wadah.pengelolaTelemetri.amatiRiwayat7Hari(),
-        telemetri,
-        sedangMengukur,
-    ) { daftarAkun, sesiAktif, riwayat, dataTelemetri, mengukur ->
+        combine(telemetri, sedangMengukur) { dataTelemetri, mengukur -> dataTelemetri to mengukur },
+    ) { daftarAkun, sesiAktif, petaResource, riwayat, (dataTelemetri, mengukur) ->
         MonitorUiState(
             daftarAkun = daftarAkun,
             sesiAktif = sesiAktif,
+            petaResource = petaResource,
             telemetri = dataTelemetri,
             riwayat7Hari = riwayat,
             sedangMengukur = mengukur,
@@ -63,7 +66,9 @@ class MonitorViewModel(
     fun segarkanSemua() {
         viewModelScope.launch {
             sedangMengukur.value = true
+            wadah.gudangAkunLokal.ambilSemuaAkun()
             wadah.kelolaSesi.segarkanStatus()
+            wadah.penyimpanResourceMuse.segarkanDariDisk()
             telemetri.value = wadah.pengelolaTelemetri.ukurTelemetriDanPing()
             sedangMengukur.value = false
         }

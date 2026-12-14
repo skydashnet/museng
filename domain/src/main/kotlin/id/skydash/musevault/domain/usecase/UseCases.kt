@@ -13,6 +13,7 @@ import id.skydash.musevault.domain.model.StatusSesiAktif
 import id.skydash.musevault.domain.repository.GudangAkun
 import id.skydash.musevault.domain.repository.PengelolaCadangan
 import id.skydash.musevault.domain.repository.PengelolaPengaturan
+import id.skydash.musevault.domain.repository.PengelolaResourceMuse
 import id.skydash.musevault.domain.repository.PengelolaSesiProses
 import id.skydash.musevault.domain.repository.PengelolaTelemetri
 import id.skydash.musevault.domain.repository.PengujiJaringanProxy
@@ -27,9 +28,11 @@ class AmatiDaftarAkunUseCase(
 class HapusAkunUseCase(
     private val gudangAkun: GudangAkun,
     private val pengelolaSesiProses: PengelolaSesiProses,
+    private val pengelolaResourceMuse: PengelolaResourceMuse? = null,
 ) {
     suspend operator fun invoke(idAkun: String): Hasil<Unit> {
         pengelolaSesiProses.tidurkanSesiAkun(idAkun)
+        pengelolaResourceMuse?.hapusResource(idAkun)
         return gudangAkun.hapusAkun(idAkun)
     }
 }
@@ -55,6 +58,7 @@ class KelolaSesiUseCase(
     private val gudangAkun: GudangAkun,
     private val pengelolaSesiProses: PengelolaSesiProses,
     private val pengelolaTelemetri: PengelolaTelemetri? = null,
+    private val pengelolaResourceMuse: PengelolaResourceMuse? = null,
 ) {
     fun amatiSesiAktif(): Flow<Map<String, StatusSesiAktif>> = pengelolaSesiProses.amatiSesiAktif()
 
@@ -73,7 +77,13 @@ class KelolaSesiUseCase(
 
     suspend fun tidurkanSemua(): Hasil<Int> = pengelolaSesiProses.tidurkanSemuaSesi()
 
-    suspend fun resetCookie(idAkun: String): Hasil<Unit> = pengelolaSesiProses.resetCookieAkun(idAkun)
+    suspend fun resetCookie(idAkun: String): Hasil<Unit> {
+        val hasil = pengelolaSesiProses.resetCookieAkun(idAkun)
+        if (hasil is Hasil.Sukses) {
+            pengelolaResourceMuse?.hapusResource(idAkun)
+        }
+        return hasil
+    }
 }
 
 class KelolaCadanganUseCase(

@@ -18,6 +18,7 @@ class PenguraiCookieSesiTest {
                 "path": "/",
                 "httpOnly": true,
                 "secure": true,
+                "sameSite": "lax",
                 "expirationDate": 1797209668.5
               },
               {
@@ -26,27 +27,42 @@ class PenguraiCookieSesiTest {
                 "value": "csrf_val",
                 "path": "/auth",
                 "hostOnly": true,
-                "secure": false
+                "secure": false,
+                "sameSite": "strict"
+              },
+              {
+                "domain": ".muse.ai",
+                "name": "theme",
+                "value": "dark",
+                "path": "/",
+                "secure": true,
+                "sameSite": "unspecified"
               }
             ]
         """.trimIndent()
 
         val hasil = PenguraiCookieSesi.urai(json)
-        assertEquals(2, hasil.size)
+        assertEquals(3, hasil.size)
         assertEquals("https://muse.ai", hasil[0].urlOrigin)
         assertTrue(hasil[0].httpOnly)
         assertEquals(1797209668L, hasil[0].kedaluwarsaDetik)
+        assertEquals("Lax", hasil[0].sameSite)
 
         val headerNormal = PenguraiCookieSesi.buatHeaderSetCookie(hasil[0])
         assertTrue(headerNormal.contains("session_id=tok123"))
         assertTrue(headerNormal.contains("Domain=.muse.ai"))
         assertTrue(headerNormal.contains("HttpOnly"))
         assertTrue(headerNormal.contains("Secure"))
+        assertTrue(headerNormal.contains("SameSite=Lax"))
 
         val headerHost = PenguraiCookieSesi.buatHeaderSetCookie(hasil[1])
         assertFalse(headerHost.contains("Domain="))
         assertTrue(headerHost.contains("Path=/"))
         assertTrue(headerHost.contains("Secure"))
+        assertTrue(headerHost.contains("SameSite=Strict"))
+
+        val headerTheme = PenguraiCookieSesi.buatHeaderSetCookie(hasil[2])
+        assertFalse(headerTheme.contains("SameSite="))
     }
 
     @Test

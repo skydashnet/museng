@@ -4,6 +4,7 @@ import id.skydash.musevault.core.Hasil
 import id.skydash.musevault.domain.model.AkunMuse
 import id.skydash.musevault.domain.model.AktivitasHarian
 import id.skydash.musevault.domain.model.HasilUjiProxy
+import id.skydash.musevault.domain.model.InfoResourceMuse
 import id.skydash.musevault.domain.model.KonfigurasiProxy
 import id.skydash.musevault.domain.model.ModeTema
 import id.skydash.musevault.domain.model.PengaturanAplikasi
@@ -42,6 +43,15 @@ interface PengelolaTelemetri {
     fun amatiRiwayat7Hari(): Flow<List<AktivitasHarian>>
     suspend fun catatPembukaanSesi()
     suspend fun ukurTelemetriDanPing(): TelemetriSistem
+}
+
+interface PengelolaResourceMuse {
+    fun amatiSemuaResource(): Flow<Map<String, InfoResourceMuse>>
+    suspend fun segarkanDariDisk(): Map<String, InfoResourceMuse>
+    suspend fun ambilResource(idAkun: String): InfoResourceMuse?
+    suspend fun simpanResource(info: InfoResourceMuse)
+    suspend fun simpanAvatarByte(idAkun: String, bytes: ByteArray): String?
+    suspend fun hapusResource(idAkun: String)
 }
 
 interface PengujiJaringanProxy {
