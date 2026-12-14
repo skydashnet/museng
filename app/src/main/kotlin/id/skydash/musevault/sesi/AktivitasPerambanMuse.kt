@@ -105,6 +105,7 @@ import id.skydash.musevault.MuseApplication
 import id.skydash.musevault.core.Hasil
 import id.skydash.musevault.core.KonstantaMuse
 import id.skydash.musevault.core.PemilihMimeWeb
+import id.skydash.musevault.core.PenguraiCookieSesi
 import id.skydash.musevault.data.jaringan.JembatanProxyLokal
 import id.skydash.musevault.designsystem.AvatarInisialAkun
 import id.skydash.musevault.designsystem.BilahKacaMengambang
@@ -120,7 +121,9 @@ import id.skydash.musevault.domain.model.ModeTema
 import id.skydash.musevault.domain.model.PengaturanAplikasi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.Executor
@@ -306,6 +309,14 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                     val semua = wadah.gudangAkunLokal.ambilSemuaAkun()
                     if (semua is Hasil.Sukses) {
                         daftarSemuaAkun = semua.data
+                    }
+                    val jumlahCookieDiterapkan = terapkanCookieImporJikaPerlu(akun)
+                    if (jumlahCookieDiterapkan > 0) {
+                        Toast.makeText(
+                            this@AktivitasPerambanMuse,
+                            "$jumlahCookieDiterapkan cookie sesi diterapkan",
+                            Toast.LENGTH_SHORT,
+                        ).show()
                     }
                     terapkanProxyAkun(akun.proxy) { siap, info, pakaiRelay ->
                         sedangPakaiRelayLokal = pakaiRelay
@@ -1104,6 +1115,34 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                             if (sukses) "Tersimpan ke Downloads: $namaFile" else "Gagal menyimpan lampiran",
                             Toast.LENGTH_SHORT,
                         ).show()
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun terapkanCookieImporJikaPerlu(akun: AkunMuse): Int {
+        if (akun.cookieSesiMentah.isBlank() || akun.cookieSesiVersi <= 0L) return 0
+        val prefs = getSharedPreferences("musevault_cookie_sync", MODE_PRIVATE)
+        val kunciVersi = "versi_${akun.id}"
+        val versiTerpasang = prefs.getLong(kunciVersi, 0L)
+        if (akun.cookieSesiVersi <= versiTerpasang) return 0
+
+        val daftarCookie = PenguraiCookieSesi.urai(akun.cookieSesiMentah, akun.urlAwal)
+        if (daftarCookie.isEmpty()) return 0
+
+        return withContext(Dispatchers.Main) {
+            suspendCancellableCoroutine { lanjut ->
+                val cm = CookieManager.getInstance()
+                cm.setAcceptCookie(true)
+                cm.removeAllCookies {
+                    for (entri in daftarCookie) {
+                        cm.setCookie(entri.urlOrigin, PenguraiCookieSesi.buatHeaderSetCookie(entri))
+                    }
+                    cm.flush()
+                    prefs.edit().putLong(kunciVersi, akun.cookieSesiVersi).apply()
+                    if (lanjut.isActive) {
+                        lanjut.resume(daftarCookie.size)
                     }
                 }
             }

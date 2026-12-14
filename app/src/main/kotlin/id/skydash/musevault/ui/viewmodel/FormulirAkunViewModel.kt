@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import id.skydash.musevault.core.Hasil
 import id.skydash.musevault.core.KonstantaMuse
+import id.skydash.musevault.core.PenguraiCookieSesi
 import id.skydash.musevault.core.PenguraiUrlProxy
 import id.skydash.musevault.core.WarnaPenandaAkun
 import id.skydash.musevault.di.WadahAplikasi
@@ -39,6 +40,9 @@ data class FormulirAkunUiState(
     val sandiProxy: String = "",
     val hasilUjiProxy: String? = null,
     val ujiProxySukses: Boolean? = null,
+    val cookieSesiMentah: String = "",
+    val ringkasanCookie: String? = null,
+    val cookieValid: Boolean? = null,
     val pesanKesalahan: String? = null,
 )
 
@@ -78,6 +82,18 @@ class FormulirAkunViewModel(
                             portProxy = if (a.proxy.port > 0) a.proxy.port.toString() else "",
                             penggunaProxy = a.proxy.namaPengguna,
                             sandiProxy = a.proxy.kataSandi,
+                            cookieSesiMentah = a.cookieSesiMentah,
+                            ringkasanCookie = if (a.cookieSesiMentah.isNotBlank()) {
+                                val hasilCookie = PenguraiCookieSesi.urai(a.cookieSesiMentah, a.urlAwal)
+                                if (hasilCookie.isNotEmpty()) PenguraiCookieSesi.ringkasan(hasilCookie) else null
+                            } else {
+                                null
+                            },
+                            cookieValid = if (a.cookieSesiMentah.isNotBlank()) {
+                                PenguraiCookieSesi.urai(a.cookieSesiMentah, a.urlAwal).isNotEmpty()
+                            } else {
+                                null
+                            },
                         )
                     }
                 }
@@ -107,6 +123,52 @@ class FormulirAkunViewModel(
 
     fun ubahPenggunaProxy(v: String) = _uiState.update { it.copy(penggunaProxy = v, hasilUjiProxy = null) }
     fun ubahSandiProxy(v: String) = _uiState.update { it.copy(sandiProxy = v, hasilUjiProxy = null) }
+
+    fun ubahCookieSesi(v: String) {
+        val urlNormal = KonstantaMuse.normalisasiUrlAwal(_uiState.value.urlAwal)
+        val bersih = v.trim()
+        if (bersih.isEmpty()) {
+            _uiState.update {
+                it.copy(
+                    cookieSesiMentah = "",
+                    ringkasanCookie = null,
+                    cookieValid = null,
+                    pesanKesalahan = null,
+                )
+            }
+            return
+        }
+        val daftar = PenguraiCookieSesi.urai(bersih, urlNormal)
+        _uiState.update {
+            it.copy(
+                cookieSesiMentah = v,
+                ringkasanCookie = if (daftar.isNotEmpty()) {
+                    PenguraiCookieSesi.ringkasan(daftar)
+                } else {
+                    "Format cookie belum dikenali. Gunakan JSON Cookie-Editor, Netscape cookies.txt, atau header Cookie."
+                },
+                cookieValid = daftar.isNotEmpty(),
+                pesanKesalahan = null,
+            )
+        }
+    }
+
+    fun tempelCookieDariClipboard(teks: String): Boolean {
+        val bersih = teks.trim()
+        if (bersih.isEmpty()) {
+            _uiState.update {
+                it.copy(
+                    ringkasanCookie = "Clipboard kosong.",
+                    cookieValid = false,
+                )
+            }
+            return false
+        }
+        ubahCookieSesi(bersih)
+        return _uiState.value.cookieValid == true
+    }
+
+    fun hapusCookieSesi() = ubahCookieSesi("")
 
     fun tempelUrlProxy(teks: String): Boolean {
         val hasil = PenguraiUrlProxy.urai(teks)
@@ -177,6 +239,7 @@ class FormulirAkunViewModel(
             catatan = state.catatan,
             urlAwal = state.urlAwal,
             modePeramban = state.modePeramban,
+            cookieSesiMentah = state.cookieSesiMentah,
             proxy = KonfigurasiProxy(
                 jenis = state.jenisProxy,
                 host = state.hostProxy,

@@ -46,6 +46,8 @@ data class AkunMuse(
     val urlAwal: String = KonstantaMuse.URL_BAWAAN_MUSE,
     val modePeramban: ModePeramban = ModePeramban.MOBILE,
     val proxy: KonfigurasiProxy = KonfigurasiProxy(),
+    val cookieSesiMentah: String = "",
+    val cookieSesiVersi: Long = 0L,
     val dibuatPadaMillis: Long = 0L,
     val terakhirDibukaMillis: Long = 0L,
     val jumlahDibuka: Int = 0,

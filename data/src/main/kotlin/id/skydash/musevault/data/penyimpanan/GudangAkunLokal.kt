@@ -80,7 +80,14 @@ class GudangAkunLokal(
             val indeksAda = daftarSaatIni.indexOfFirst { it.id == akun.id }
             val akunFinal = if (indeksAda >= 0) {
                 val lama = daftarSaatIni[indeksAda]
+                val versiCookieBaru = when {
+                    akun.cookieSesiMentah.isBlank() -> 0L
+                    akun.cookieSesiMentah != lama.cookieSesiMentah -> sekarang
+                    lama.cookieSesiVersi > 0L -> lama.cookieSesiVersi
+                    else -> sekarang
+                }
                 akun.copy(
+                    cookieSesiVersi = versiCookieBaru,
                     dibuatPadaMillis = if (lama.dibuatPadaMillis > 0L) lama.dibuatPadaMillis else sekarang,
                     terakhirDibukaMillis = lama.terakhirDibukaMillis,
                     jumlahDibuka = lama.jumlahDibuka,
@@ -89,6 +96,7 @@ class GudangAkunLokal(
                 val idBaru = akun.id.ifBlank { UUID.randomUUID().toString() }
                 akun.copy(
                     id = idBaru,
+                    cookieSesiVersi = if (akun.cookieSesiMentah.isNotBlank()) sekarang else 0L,
                     dibuatPadaMillis = if (akun.dibuatPadaMillis > 0L) akun.dibuatPadaMillis else sekarang,
                 ).also { daftarSaatIni.add(0, it) }
             }

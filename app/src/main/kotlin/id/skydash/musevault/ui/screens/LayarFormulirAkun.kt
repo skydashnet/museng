@@ -26,6 +26,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material3.CircularProgressIndicator
@@ -88,6 +90,9 @@ fun LayarFormulirAkun(
         saatUbahSandiProxy = viewModel::ubahSandiProxy,
         saatTempelUrlProxy = viewModel::tempelUrlProxy,
         saatUjiProxy = viewModel::ujiKoneksiProxy,
+        saatUbahCookieSesi = viewModel::ubahCookieSesi,
+        saatTempelCookie = viewModel::tempelCookieDariClipboard,
+        saatHapusCookie = viewModel::hapusCookieSesi,
         saatSimpan = viewModel::simpan,
     )
 }
@@ -109,6 +114,9 @@ private fun KontenFormulirAkun(
     saatUbahSandiProxy: (String) -> Unit,
     saatTempelUrlProxy: (String) -> Boolean,
     saatUjiProxy: () -> Unit,
+    saatUbahCookieSesi: (String) -> Unit,
+    saatTempelCookie: (String) -> Boolean,
+    saatHapusCookie: () -> Unit,
     saatSimpan: () -> Unit,
 ) {
     val token = LocalTokenMuse.current
@@ -275,13 +283,13 @@ private fun KontenFormulirAkun(
                     }
 
                     KartuPermukaan(jarakDalam = PaddingValues(16.dp)) {
+                        val pengelolaClipboard = androidx.compose.ui.platform.LocalClipboardManager.current
                         Text(
                             text = "Proxy Jaringan Akun",
                             style = MaterialTheme.typography.titleMedium,
                             color = token.teksUtama,
                         )
                         Spacer(modifier = Modifier.height(10.dp))
-                        val pengelolaClipboard = androidx.compose.ui.platform.LocalClipboardManager.current
                         TombolSekunderMuse(
                             teks = "Tempel URL Proxy dari Clipboard",
                             saatKlik = {
@@ -364,6 +372,59 @@ private fun KontenFormulirAkun(
                                     color = if (state.ujiProxySukses == true) token.hijauTeks else token.merahTeks,
                                 )
                             }
+                        }
+                    }
+
+                    KartuPermukaan(jarakDalam = PaddingValues(16.dp)) {
+                        val pengelolaClipboardCookie = androidx.compose.ui.platform.LocalClipboardManager.current
+                        Text(
+                            text = "Impor Cookie Sesi (Opsional)",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = token.teksUtama,
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Tempel cookie muse.ai dan meta.com dari browser yang sudah login (JSON Cookie-Editor, Netscape cookies.txt, atau header Cookie) untuk melewati OTP login baru.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = token.teksSekunder,
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            TombolSekunderMuse(
+                                teks = "Tempel Cookie",
+                                ikon = Icons.Rounded.ContentPaste,
+                                saatKlik = {
+                                    val teks = pengelolaClipboardCookie.getText()?.text.orEmpty()
+                                    saatTempelCookie(teks)
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (state.cookieSesiMentah.isNotBlank()) {
+                                TombolSekunderMuse(
+                                    teks = "Bersihkan",
+                                    ikon = Icons.Rounded.DeleteOutline,
+                                    saatKlik = saatHapusCookie,
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                        InputTeksMuse(
+                            label = "Data Cookie Mentah",
+                            nilai = state.cookieSesiMentah,
+                            placeholder = "[{\"domain\":\".muse.ai\",\"name\":\"...\",\"value\":\"...\"}]",
+                            barisTunggal = false,
+                            saatUbah = saatUbahCookieSesi,
+                        )
+                        state.ringkasanCookie?.let { ringkasan ->
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = ringkasan,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (state.cookieValid == true) token.hijauTeks else token.merahTeks,
+                            )
                         }
                     }
 
