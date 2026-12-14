@@ -1,5 +1,7 @@
 package id.skydash.musevault.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,6 +30,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material3.CircularProgressIndicator
@@ -376,7 +379,27 @@ private fun KontenFormulirAkun(
                     }
 
                     KartuPermukaan(jarakDalam = PaddingValues(16.dp)) {
+                        val konteks = androidx.compose.ui.platform.LocalContext.current
                         val pengelolaClipboardCookie = androidx.compose.ui.platform.LocalClipboardManager.current
+                        val peluncurPilihCookie = rememberLauncherForActivityResult(
+                            contract = ActivityResultContracts.OpenDocument(),
+                        ) { uri ->
+                            if (uri != null) {
+                                val teks = runCatching {
+                                    konteks.contentResolver.openInputStream(uri)?.use { stream ->
+                                        val bytes = stream.readBytes()
+                                        if (bytes.size <= 512 * 1024) {
+                                            bytes.toString(Charsets.UTF_8)
+                                        } else {
+                                            ""
+                                        }
+                                    }.orEmpty()
+                                }.getOrDefault("")
+                                if (teks.isNotBlank()) {
+                                    saatUbahCookieSesi(teks)
+                                }
+                            }
+                        }
                         Text(
                             text = "Impor Cookie Sesi (Opsional)",
                             style = MaterialTheme.typography.titleMedium,
@@ -384,7 +407,7 @@ private fun KontenFormulirAkun(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Tempel cookie muse.ai dan meta.com dari browser yang sudah login (JSON Cookie-Editor, Netscape cookies.txt, atau header Cookie) untuk melewati OTP login baru.",
+                            text = "Pilih file .json/.txt atau tempel cookie muse.ai dan meta.com dari browser yang sudah login (Cookie-Editor, Netscape cookies.txt, atau header Cookie).",
                             style = MaterialTheme.typography.bodyMedium,
                             color = token.teksSekunder,
                         )
@@ -394,7 +417,15 @@ private fun KontenFormulirAkun(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             TombolSekunderMuse(
-                                teks = "Tempel Cookie",
+                                teks = "Pilih File",
+                                ikon = Icons.Rounded.FolderOpen,
+                                saatKlik = {
+                                    peluncurPilihCookie.launch(arrayOf("application/json", "text/plain", "*/*"))
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            TombolSekunderMuse(
+                                teks = "Tempel",
                                 ikon = Icons.Rounded.ContentPaste,
                                 saatKlik = {
                                     val teks = pengelolaClipboardCookie.getText()?.text.orEmpty()
@@ -404,7 +435,7 @@ private fun KontenFormulirAkun(
                             )
                             if (state.cookieSesiMentah.isNotBlank()) {
                                 TombolSekunderMuse(
-                                    teks = "Bersihkan",
+                                    teks = "Hapus",
                                     ikon = Icons.Rounded.DeleteOutline,
                                     saatKlik = saatHapusCookie,
                                 )
