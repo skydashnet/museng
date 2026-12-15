@@ -85,9 +85,14 @@ data class InfoResourceMuse(
     val idVm: String = "",
     val tipeVm: String = "",
     val statusVm: String = "",
+    val labelPlan: String = "",
+    val nilaiKuotaPlan: String = "",
     val persenKuotaMingguan: Int? = null,
     val infoResetMingguan: String = "",
+    val labelEkstra: String = "",
     val infoKuotaEkstra: String = "",
+    val persenKuotaEkstra: Int? = null,
+    val statusAuth: String = "",
     val sinkronPadaMillis: Long = 0L,
 )
 

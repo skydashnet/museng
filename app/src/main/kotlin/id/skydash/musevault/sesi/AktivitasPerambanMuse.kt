@@ -924,6 +924,7 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                 }
             }
 
+            terapkanSkripDokumenAwalMuse(this)
             if (akun.proxy.aktif) {
                 terapkanSkripAntiBocorProxy(this)
             }
@@ -1010,14 +1011,15 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
 
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val uri = request?.url ?: return false
-                    val skema = uri.scheme
-                    if (PemilihMimeWeb.apakahSkemaInternal(skema)) {
-                        return false
+                    if (!PemilihMimeWeb.apakahSkemaInternal(uri.scheme) ||
+                        !PemilihMimeWeb.apakahHostDalamAplikasi(uri.toString())
+                    ) {
+                        runCatching {
+                            startActivity(Intent(Intent.ACTION_VIEW, uri))
+                        }
+                        return true
                     }
-                    runCatching {
-                        startActivity(Intent(Intent.ACTION_VIEW, uri))
-                    }
-                    return true
+                    return false
                 }
             }
 
@@ -1147,7 +1149,9 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                                 request: WebResourceRequest?,
                             ): Boolean {
                                 val uri = request?.url ?: return false
-                                return if (PemilihMimeWeb.apakahSkemaInternal(uri.scheme)) {
+                                return if (PemilihMimeWeb.apakahSkemaInternal(uri.scheme) &&
+                                    PemilihMimeWeb.apakahHostDalamAplikasi(uri.toString())
+                                ) {
                                     false
                                 } else {
                                     runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
@@ -1279,15 +1283,21 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                     val obj = runCatching { JSONObject(metaJson) }.getOrNull()
                     if (obj != null) {
                         val persen = obj.optInt("persenKuotaMingguan", -1).takeIf { it in 0..100 }
+                        val persenEkstra = obj.optInt("persenKuotaEkstra", -1).takeIf { it in 0..100 }
                         val info = InfoResourceMuse(
                             idAkun = idTarget,
                             urlAvatarAsal = obj.optString("avatarUrl", ""),
                             idVm = obj.optString("idVm", ""),
                             tipeVm = obj.optString("tipeVm", ""),
                             statusVm = obj.optString("statusVm", ""),
+                            labelPlan = obj.optString("labelPlan", ""),
+                            nilaiKuotaPlan = obj.optString("nilaiKuotaPlan", ""),
                             persenKuotaMingguan = persen,
                             infoResetMingguan = obj.optString("infoReset", ""),
+                            labelEkstra = obj.optString("labelEkstra", ""),
                             infoKuotaEkstra = obj.optString("infoEkstra", ""),
+                            persenKuotaEkstra = persenEkstra,
+                            statusAuth = obj.optString("statusAuth", ""),
                             sinkronPadaMillis = System.currentTimeMillis(),
                         )
                         wadah.penyimpanResourceMuse.simpanResource(info)
@@ -1374,6 +1384,14 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
         suspendCancellableCoroutine { lanjut ->
             cm.setCookie(url, header) { ok ->
                 if (lanjut.isActive) lanjut.resume(ok)
+            }
+        }
+    }
+
+    private fun terapkanSkripDokumenAwalMuse(webView: WebView) {
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            runCatching {
+                WebViewCompat.addDocumentStartJavaScript(webView, SKRIP_DOKUMEN_AWAL_MUSE, ORIGIN_MUSE_WEBVIEW)
             }
         }
     }
@@ -1525,6 +1543,11 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
         private const val TAG_PROXY_DIAG = "MuseProxy"
         private const val ZONA_WAKTU_US = "America/New_York"
 
+        private val ORIGIN_MUSE_WEBVIEW = setOf(
+            "https://muse.ai",
+            "https://*.muse.ai",
+        )
+
         private val ORIGIN_ANTI_BOCOR = setOf(
             "https://muse.ai",
             "https://*.muse.ai",
@@ -1536,6 +1559,449 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
             "https://accounts.google.com",
             "https://*.google.com",
         )
+
+        private const val SKRIP_DOKUMEN_AWAL_MUSE = """
+            (function() {
+                try {
+                    if (window.URL && typeof URL.createObjectURL === 'function' && !window.__museBlobCaptureInstalled) {
+                        window.__museBlobCaptureInstalled = true;
+                        var MAX_BLOBS = 5;
+                        var MAX_BYTES = 200 * 1024 * 1024;
+                        var GRACE_MS = 60000;
+                        var blobStore = { map: new Map(), total: 0 };
+                        window.__museBlobStore = blobStore;
+                        var evictBlob = function() {
+                            while (blobStore.map.size > MAX_BLOBS || blobStore.total > MAX_BYTES) {
+                                var oldest = blobStore.map.keys().next().value;
+                                if (oldest === undefined) break;
+                                var ent = blobStore.map.get(oldest);
+                                blobStore.map.delete(oldest);
+                                if (ent && ent.blob) blobStore.total -= ent.blob.size;
+                            }
+                        };
+                        var origCreate = URL.createObjectURL;
+                        var origRevoke = URL.revokeObjectURL;
+                        URL.createObjectURL = function(obj) {
+                            var url = origCreate.call(URL, obj);
+                            try {
+                                if (obj instanceof Blob) {
+                                    blobStore.map.set(url, {
+                                        blob: obj.size > MAX_BYTES ? null : obj,
+                                        size: obj.size,
+                                        type: obj.type || ''
+                                    });
+                                    if (obj.size <= MAX_BYTES) blobStore.total += obj.size;
+                                    evictBlob();
+                                }
+                            } catch (e) {}
+                            return url;
+                        };
+                        if (typeof origRevoke === 'function') {
+                            URL.revokeObjectURL = function(url) {
+                                try {
+                                    if (blobStore.map.has(url)) {
+                                        setTimeout(function() {
+                                            var ent = blobStore.map.get(url);
+                                            if (ent) {
+                                                blobStore.map.delete(url);
+                                                if (ent.blob) blobStore.total -= ent.blob.size;
+                                            }
+                                        }, GRACE_MS);
+                                    }
+                                } catch (e) {}
+                                return origRevoke.call(URL, url);
+                            };
+                        }
+                    }
+                } catch (e) {}
+
+                try {
+                    if (!window.__museRafInstalled && typeof window.requestAnimationFrame === 'function') {
+                        window.__museRafInstalled = true;
+                        var origRaf = window.requestAnimationFrame.bind(window);
+                        var origCancel = window.cancelAnimationFrame ? window.cancelAnimationFrame.bind(window) : null;
+                        var nextRafId = 1;
+                        var rafTimers = new Map();
+                        var rafNatives = new Map();
+                        window.requestAnimationFrame = function(cb) {
+                            if (typeof cb !== 'function') return 0;
+                            var id = nextRafId++;
+                            if (document.visibilityState === 'hidden') {
+                                var tidHidden = setTimeout(function() { rafTimers.delete(id); cb(performance.now()); }, 32);
+                                rafTimers.set(id, tidHidden);
+                                return id;
+                            }
+                            var fired = false;
+                            var runRaf = function(ts) {
+                                if (fired) return;
+                                fired = true;
+                                var t = rafTimers.get(id);
+                                if (t !== undefined) { clearTimeout(t); rafTimers.delete(id); }
+                                var n = rafNatives.get(id);
+                                if (n !== undefined) { rafNatives.delete(id); if (origCancel) origCancel(n); }
+                                cb(ts);
+                            };
+                            var tid = setTimeout(function() { runRaf(performance.now()); }, 64);
+                            rafTimers.set(id, tid);
+                            var nid = origRaf(function(ts) { runRaf(ts); });
+                            rafNatives.set(id, nid);
+                            return id;
+                        };
+                        window.cancelAnimationFrame = function(id) {
+                            if (rafTimers.has(id)) { clearTimeout(rafTimers.get(id)); rafTimers.delete(id); }
+                            if (rafNatives.has(id)) {
+                                var nid = rafNatives.get(id);
+                                rafNatives.delete(id);
+                                if (origCancel) origCancel(nid);
+                            } else if (origCancel) {
+                                origCancel(id);
+                            }
+                        };
+                    }
+                } catch (e) {}
+
+                try {
+                    if (location.protocol !== 'https:' || window !== window.top) return;
+                    if (window.__museQuotaRuntimeInstalled) return;
+                    window.__museQuotaRuntimeInstalled = true;
+
+                    var initHost = (location.hostname || '').toLowerCase();
+                    var isMuseHost = initHost === 'muse.ai' || initHost.endsWith('.muse.ai');
+                    var origFetch = window.fetch;
+                    var authCheck = window.__museAuthCheck || { status: 'unknown', reason: '', checkedAt: 0, inflight: false };
+                    window.__museAuthCheck = authCheck;
+
+                    var triggerBridgeSync = function() {
+                        setTimeout(function() {
+                            if (typeof window.__museKirimSync === 'function') window.__museKirimSync();
+                        }, 120);
+                    };
+
+                    var markAuthInvalid = function(reason) {
+                        authCheck.status = 'invalid';
+                        authCheck.reason = String(reason || 'unauthorized');
+                        authCheck.checkedAt = Date.now();
+                        window.__museQuotaDetail = null;
+                        triggerBridgeSync();
+                    };
+
+                    var markAuthOk = function() {
+                        authCheck.status = 'ok';
+                        authCheck.reason = '';
+                        authCheck.checkedAt = Date.now();
+                    };
+
+                    var saveDetail = function(detail) {
+                        if (!detail || !detail.planLabel) return;
+                        window.__museQuotaDetail = detail;
+                        window.__museQuotaDetailAt = Date.now();
+                        triggerBridgeSync();
+                    };
+
+                    var mapMuseSub = function(node) {
+                        if (!node || typeof node !== 'object') return null;
+                        var s = (node.subscription && typeof node.subscription === 'object' && node.subscription.usage) ? node.subscription : node;
+                        var u = s.usage;
+                        if (!u || typeof u !== 'object') return null;
+                        if (!('state' in u) && !('percentUsed' in u) && !('percent_used' in u) && !('quotaStatus' in u) && !('quota_status' in u)) return null;
+                        var subType = s.subscriptionType || s.subscription_type || '';
+                        var tierName = (s.tier && typeof s.tier.name === 'string' && s.tier.name.trim()) || '';
+                        var planLabel = (typeof s.usageRowLabel === 'string' && s.usageRowLabel.trim())
+                            || (typeof s.usage_row_label === 'string' && s.usage_row_label.trim())
+                            || tierName
+                            || (subType === 'PAID' ? 'Paid plan' : subType === 'FREE' ? 'Free plan' : 'Weekly');
+                        var rawPct = typeof u.percentUsed === 'number' ? u.percentUsed : u.percent_used;
+                        var qStatus = u.quotaStatus || u.quota_status || '';
+                        var planUsedPercent = null;
+                        if (u.state !== 'UNLIMITED' && typeof rawPct === 'number' && Number.isFinite(rawPct)) {
+                            planUsedPercent = Math.max(0, Math.min(100, Math.round(rawPct)));
+                        } else if (qStatus === 'DEPLETED') {
+                            planUsedPercent = 100;
+                        }
+                        var rawVal = (typeof s.usageRowValueLabel === 'string' && s.usageRowValueLabel.trim())
+                            || (typeof s.usage_row_value_label === 'string' && s.usage_row_value_label.trim())
+                            || '';
+                        var planValue = rawVal || (u.state === 'UNLIMITED'
+                            ? 'Unlimited'
+                            : planUsedPercent !== null
+                                ? (planUsedPercent + '% used')
+                                : qStatus === 'DEPLETED'
+                                    ? 'Habis'
+                                    : qStatus === 'LOW'
+                                        ? 'Rendah'
+                                        : 'Cukup');
+                        var planSubtext = (typeof s.statusSubtitle === 'string' && s.statusSubtitle.trim())
+                            || (typeof s.usageRowFooter === 'string' && s.usageRowFooter.trim())
+                            || '';
+                        if (!planSubtext) {
+                            var rawReset = u.resetsAt != null ? u.resetsAt : u.resets_at;
+                            if (typeof rawReset === 'number' && rawReset > 1000000000) {
+                                var d = new Date(rawReset > 100000000000 ? rawReset : rawReset * 1000);
+                                if (!Number.isNaN(d.getTime())) planSubtext = 'Resets on ' + (d.getMonth() + 1) + '/' + d.getDate();
+                            }
+                        }
+                        var topupVal = (typeof s.topupRowValueLabel === 'string' && s.topupRowValueLabel.trim()) || '';
+                        var topupBal = typeof s.topupBalance === 'number' ? s.topupBalance : s.topup_balance;
+                        var topupTot = typeof s.topupTotal === 'number' ? s.topupTotal : s.topup_total;
+                        var extraLabel = '';
+                        var extraValue = '';
+                        var extraUsedPercent = null;
+                        if (topupVal || (typeof topupTot === 'number' && topupTot > 0)) {
+                            extraLabel = (typeof s.topupRowLabel === 'string' && s.topupRowLabel.trim()) || 'Extra';
+                            if (typeof topupTot === 'number' && topupTot > 0 && typeof topupBal === 'number') {
+                                extraUsedPercent = Math.max(0, Math.min(100, Math.round(((topupTot - topupBal) / topupTot) * 100)));
+                            } else if (topupVal) {
+                                var mp = topupVal.match(/(\d{1,3})\s*%/);
+                                if (mp) extraUsedPercent = Math.max(0, Math.min(100, parseInt(mp[1], 10)));
+                            }
+                            extraValue = topupVal || (extraUsedPercent !== null ? (extraUsedPercent + '% used') : '');
+                        }
+                        return {
+                            planLabel: planLabel,
+                            planValue: planValue,
+                            planSubtext: planSubtext,
+                            planUsedPercent: planUsedPercent,
+                            extraLabel: extraLabel,
+                            extraValue: extraValue,
+                            extraUsedPercent: extraUsedPercent
+                        };
+                    };
+
+                    var SKIP_KEYS = new Set([
+                        'messages', 'message', 'conversation', 'conversations', 'turns', 'history', 'content', 'contents',
+                        'prompt', 'prompts', 'choices', 'parts', 'examples', 'samples', 'suggestions', 'tool_calls', 'toolCalls',
+                        'delta', 'deltas', 'integrations', 'integration', 'connectors', 'connector', 'connected_accounts',
+                        'connectedAccounts', 'linked_accounts', 'linkedAccounts', 'third_party_accounts', 'thirdPartyAccounts',
+                        'oauth_accounts', 'oauthAccounts', 'external_accounts', 'externalAccounts', 'mailboxes', 'mailbox',
+                        'mail_accounts', 'mailAccounts', 'connections', 'connection', 'apps', 'tools', 'plugins', 'mcp'
+                    ]);
+
+                    var inspectNode = function(node, depth, skipSub) {
+                        if (!node || typeof node !== 'object' || depth > 10) return;
+                        if (Array.isArray(node)) {
+                            for (var i = 0; i < node.length && i < 30; i++) inspectNode(node[i], depth + 1, skipSub);
+                            return;
+                        }
+                        var nextSkip = Boolean(skipSub);
+                        if (!nextSkip) {
+                            var mapped = mapMuseSub(node);
+                            if (mapped) { saveDetail(mapped); nextSkip = true; }
+                        }
+                        var keys = Object.keys(node);
+                        for (var kIdx = 0; kIdx < keys.length && kIdx < 40; kIdx++) {
+                            var k = keys[kIdx];
+                            if (SKIP_KEYS.has(k)) continue;
+                            var v = node[k];
+                            if (v && typeof v === 'object') inspectNode(v, depth + 1, nextSkip);
+                        }
+                    };
+
+                    var inspectText = function(txt) {
+                        if (typeof txt !== 'string' || txt.length < 2 || txt.length > 600000) return;
+                        if (!/percent_used|percentUsed|quota_status|quotaStatus|usage_row_value_label|usageRowValueLabel|topup_balance|topupBalance|usage|subscription|UNLIMITED/i.test(txt)) return;
+                        try { inspectNode(JSON.parse(txt), 0, false); return; } catch (_) {}
+                        var lines = txt.split('\n');
+                        for (var i = 0; i < lines.length && i < 400; i++) {
+                            var idx = lines[i].indexOf(':');
+                            if (idx > 0 && idx < 16) {
+                                var rest = lines[i].slice(idx + 1).trim();
+                                if (rest.startsWith('{') || rest.startsWith('[')) {
+                                    try { inspectNode(JSON.parse(rest), 0, false); } catch (_) {}
+                                }
+                            }
+                        }
+                    };
+
+                    var scanTpChunk = function(chunk) {
+                        if (!Array.isArray(chunk)) return;
+                        for (var i = 0; i < chunk.length; i++) {
+                            var item = chunk[i];
+                            if (Array.isArray(item)) { scanTpChunk(item); continue; }
+                            if (typeof item === 'function') {
+                                var src = '';
+                                try { src = Function.prototype.toString.call(item); } catch (_) { continue; }
+                                if (src.indexOf('fetchSubscriptionAction') >= 0) {
+                                    var mAct = src.match(/createServerReference\)\("([0-9a-f]{32,64})"[^)]*"fetchSubscriptionAction"\)/);
+                                    if (mAct) window.__museSubActionId = mAct[1];
+                                    if (i > 0 && typeof chunk[i - 1] === 'number') window.__museSubModId = chunk[i - 1];
+                                }
+                                if (src.indexOf('preloadHatchSettingsData') >= 0) {
+                                    var mPre = src.match(/\.A\((\d+)\)\.then\(\(\{preloadHatchSettingsData\b/);
+                                    if (mPre) window.__musePreloadModId = parseInt(mPre[1], 10);
+                                }
+                            }
+                        }
+                    };
+
+                    if (isMuseHost) {
+                        try {
+                            var tpArr = Array.isArray(globalThis.TURBOPACK) ? globalThis.TURBOPACK : [];
+                            tpArr.forEach(scanTpChunk);
+                            var origArrPush = Array.prototype.push;
+                            tpArr.push = function() {
+                                var items = Array.prototype.slice.call(arguments);
+                                items.forEach(scanTpChunk);
+                                return origArrPush.apply(this, items);
+                            };
+                            var tpRuntime = (!Array.isArray(globalThis.TURBOPACK) && globalThis.TURBOPACK) ? globalThis.TURBOPACK : null;
+                            if (tpRuntime && typeof tpRuntime.push === 'function') {
+                                var origObjPush = tpRuntime.push.bind(tpRuntime);
+                                tpRuntime.push = function() {
+                                    var items = Array.prototype.slice.call(arguments);
+                                    items.forEach(scanTpChunk);
+                                    return origObjPush.apply(null, items);
+                                };
+                            } else {
+                                Object.defineProperty(globalThis, 'TURBOPACK', {
+                                    configurable: true,
+                                    enumerable: true,
+                                    get: function() { return tpRuntime || tpArr; },
+                                    set: function(val) {
+                                        if (val && typeof val === 'object' && !Array.isArray(val) && typeof val.push === 'function') {
+                                            var origPush = val.push.bind(val);
+                                            val.push = function() {
+                                                var items = Array.prototype.slice.call(arguments);
+                                                items.forEach(scanTpChunk);
+                                                return origPush.apply(null, items);
+                                            };
+                                            tpRuntime = val;
+                                            setTimeout(function() {
+                                                if (typeof window.__museRefreshBackendQuota === 'function') window.__museRefreshBackendQuota(false);
+                                            }, 1200);
+                                        } else {
+                                            tpRuntime = val;
+                                        }
+                                    }
+                                });
+                            }
+                        } catch (_) {}
+
+                        window.__museRefreshBackendQuota = async function(force) {
+                            if (window.__museQuotaInflight) return;
+                            if (!force && window.__museQuotaFetchedAt && Date.now() - window.__museQuotaFetchedAt < 90000) return;
+                            var tpGlobal = globalThis.TURBOPACK;
+                            if (!tpGlobal || Array.isArray(tpGlobal) || typeof tpGlobal.push !== 'function') return;
+                            window.__museQuotaInflight = true;
+                            try {
+                                if (!window.__museTp) {
+                                    tpGlobal.push(['__muse_init__', 999999991, function(ctx) { window.__museTp = ctx; }]);
+                                    tpGlobal.push(['__muse_run__', { otherChunks: [], runtimeModuleIds: [999999991] }]);
+                                }
+                                var tp = window.__museTp;
+                                if (!tp) return;
+                                if (!window.__museSubModId && !window.__musePreloadModId && !window.__museScriptsScanned) {
+                                    window.__museScriptsScanned = true;
+                                    var scripts = Array.from(document.querySelectorAll('script[src*="/_next/static/"]'));
+                                    for (var si = 0; si < scripts.length; si++) {
+                                        var sc = scripts[si];
+                                        if (!sc.src) continue;
+                                        try {
+                                            var txt = await origFetch.call(window, sc.src, { cache: 'force-cache' }).then(function(r) { return r.text(); });
+                                            var mPre = txt.match(/\.A\((\d+)\)\.then\(\(\{preloadHatchSettingsData\b/);
+                                            if (mPre) window.__musePreloadModId = parseInt(mPre[1], 10);
+                                            var mAct = txt.match(/createServerReference\)\("([0-9a-f]{32,64})"[^)]*"fetchSubscriptionAction"\)/);
+                                            if (mAct) window.__museSubActionId = mAct[1];
+                                            if (window.__musePreloadModId && window.__museSubActionId) break;
+                                        } catch (_) {}
+                                    }
+                                }
+                                if (!window.__museSubModId && window.__musePreloadModId && typeof tp.A === 'function') {
+                                    await tp.A(window.__musePreloadModId).catch(function() {});
+                                }
+                                if (window.__museSubModId && typeof tp.i === 'function') {
+                                    var mod = tp.i(window.__museSubModId);
+                                    var fn = mod && (mod.f || mod.default || Object.values(mod).find(function(x) { return typeof x === 'function'; }));
+                                    if (typeof fn === 'function') {
+                                        var res = await fn({ includeAgreement: true });
+                                        inspectNode(res, 0, true);
+                                        var mapped = mapMuseSub(res);
+                                        if (mapped) { markAuthOk(); window.__museQuotaFetchedAt = Date.now(); saveDetail(mapped); return; }
+                                    }
+                                }
+                                var callServerFn = null;
+                                if (tp.c && typeof tp.c.values === 'function') {
+                                    var iter = tp.c.values();
+                                    var step;
+                                    while (!(step = iter.next()).done) {
+                                        var m = step.value;
+                                        if (m && m.exports && typeof m.exports.callServer === 'function') { callServerFn = m.exports.callServer; break; }
+                                    }
+                                }
+                                var aid = window.__museSubActionId;
+                                if (callServerFn && aid) {
+                                    var resAct = await callServerFn(aid, [{ includeAgreement: true }]);
+                                    inspectNode(resAct, 0, true);
+                                    var mappedAct = mapMuseSub(resAct);
+                                    if (mappedAct) { markAuthOk(); window.__museQuotaFetchedAt = Date.now(); saveDetail(mappedAct); }
+                                }
+                            } catch (err) {
+                                var msg = String(err && (err.message || err));
+                                if (/401|403|unauthenticated|unauthorized|authentication required|checkpoint/i.test(msg)) {
+                                    markAuthInvalid('muse_sub_auth');
+                                }
+                            } finally {
+                                window.__museQuotaInflight = false;
+                            }
+                        };
+
+                        if (typeof origFetch === 'function') {
+                            var prevFetch = window.fetch;
+                            window.fetch = function() {
+                                var args = arguments;
+                                var reqUrl = typeof args[0] === 'string' ? args[0] : (args[0] && args[0].url) || '';
+                                var p = prevFetch.apply(this, args);
+                                p.then(function(res) {
+                                    try {
+                                        var reqPath = null;
+                                        try {
+                                            var parsedUrl = new URL(reqUrl || '', location.origin);
+                                            if (parsedUrl.origin === location.origin && parsedUrl.pathname.startsWith('/api/')) reqPath = parsedUrl.pathname;
+                                        } catch (_) {}
+                                        var ct = (res.headers && res.headers.get('content-type')) || '';
+                                        if (reqPath && reqPath !== '/api/logout' && reqPath !== '/api/auth/checkpoint/terminate' && !reqPath.startsWith('/api/falco') && reqPath !== '/api/metaconfig/exposure_sessionless' && !reqPath.startsWith('/api/marketing/')) {
+                                            if (res.status === 401) markAuthInvalid('http_401');
+                                            else if (res.status === 403) {
+                                                if (reqPath === '/api/auth/check') markAuthInvalid('auth_check_403');
+                                                else if (ct.includes('json')) {
+                                                    res.clone().text().then(function(body) {
+                                                        if (/"type"\s*:\s*"checkpointRequired"|"error"\s*:\s*"Authentication required"|"invalidation"/i.test(body)) markAuthInvalid('auth_403');
+                                                    }).catch(function() {});
+                                                }
+                                            } else if (res.ok && (reqPath === '/api/client-version' || reqPath === '/api/auth/check' || reqPath.startsWith('/api/messages') || reqPath.startsWith('/api/chat'))) {
+                                                markAuthOk();
+                                            }
+                                        }
+                                        if (res.status !== 204 && !ct.includes('event-stream') && !ct.includes('ndjson') && !ct.includes('text/x-component') && (ct.includes('json') || ct.includes('text/plain'))) {
+                                            res.clone().text().then(inspectText).catch(function() {});
+                                        }
+                                        if (reqUrl.indexOf('/api/chat') >= 0 || reqUrl.indexOf('/api/messages') >= 0) {
+                                            clearTimeout(window.__musePostChatTimer);
+                                            window.__musePostChatTimer = setTimeout(function() {
+                                                if (typeof window.__museRefreshBackendQuota === 'function') window.__museRefreshBackendQuota(true);
+                                            }, 8000);
+                                        }
+                                    } catch (_) {}
+                                }).catch(function() {});
+                                return p;
+                            };
+                        }
+
+                        var OrigWS = window.WebSocket;
+                        if (typeof OrigWS === 'function') {
+                            window.WebSocket = new Proxy(OrigWS, {
+                                construct: function(target, args, newTarget) {
+                                    var ws = Reflect.construct(target, args, newTarget);
+                                    ws.addEventListener('message', function(ev) {
+                                        if (typeof ev.data === 'string') inspectText(ev.data);
+                                    });
+                                    return ws;
+                                }
+                            });
+                        }
+                    }
+                } catch (e) {}
+            })();
+        """
 
         private const val SKRIP_LINGKUNGAN_PROXY = """
             (function() {
@@ -1572,8 +2038,8 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                 window.__museKirimBlob = function(blobUrl) {
                     var a = window.__museAnchorTerakhir;
                     var nama = (a && a.href === blobUrl && a.download) ? a.download : 'muse-file';
-                    fetch(blobUrl).then(function(r) { return r.blob(); }).then(function(blob) {
-                        if (blob.size > 52428800) return;
+                    var kirimBlobKeAndroid = function(blob) {
+                        if (!blob || blob.size > 52428800) return;
                         var reader = new FileReader();
                         reader.onloadend = function() {
                             var res = reader.result || '';
@@ -1583,7 +2049,13 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                             }
                         };
                         reader.readAsDataURL(blob);
-                    }).catch(function(){});
+                    };
+                    var stored = window.__museBlobStore && window.__museBlobStore.map ? window.__museBlobStore.map.get(blobUrl) : null;
+                    if (stored && stored.blob) {
+                        kirimBlobKeAndroid(stored.blob);
+                        return;
+                    }
+                    fetch(blobUrl).then(function(r) { return r.blob(); }).then(kirimBlobKeAndroid).catch(function(){});
                 };
             })();
         """
@@ -1619,19 +2091,45 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                             }
                         }
 
-                        var teksBadan = document.body ? (document.body.innerText || '') : '';
-                        var persen = -1;
-                        var mLeft = teksBadan.match(/(\d{1,3})\s*%\s*(?:left|remaining|sisa)/i);
-                        var mUsed = teksBadan.match(/(\d{1,3})\s*%\s*(?:used|digunakan)/i);
-                        if (mLeft) {
-                            persen = Math.max(0, Math.min(100, parseInt(mLeft[1], 10)));
-                        } else if (mUsed) {
-                            persen = Math.max(0, Math.min(100, 100 - parseInt(mUsed[1], 10)));
+                        var detail = window.__museQuotaDetail || null;
+                        if (!detail && typeof window.__museRefreshBackendQuota === 'function') {
+                            window.__museRefreshBackendQuota(false);
                         }
-                        var mReset = teksBadan.match(/(?:Resets?|Reset)\s+[^\n]{3,32}/i);
-                        var infoReset = mReset ? mReset[0].trim() : '';
-                        var mExtra = teksBadan.match(/(?:Additional|Extra)[^\n]{0,48}/i);
-                        var infoEkstra = mExtra ? mExtra[0].trim() : '';
+                        var authSt = (window.__museAuthCheck && window.__museAuthCheck.status) || '';
+                        var persen = -1;
+                        var infoReset = '';
+                        var infoEkstra = '';
+                        var labelPlan = '';
+                        var nilaiKuotaPlan = '';
+                        var labelEkstra = '';
+                        var persenEkstra = -1;
+
+                        if (detail) {
+                            labelPlan = detail.planLabel || '';
+                            nilaiKuotaPlan = detail.planValue || '';
+                            if (typeof detail.planUsedPercent === 'number' && Number.isFinite(detail.planUsedPercent)) {
+                                persen = Math.max(0, Math.min(100, 100 - Math.round(detail.planUsedPercent)));
+                            }
+                            infoReset = detail.planSubtext || '';
+                            labelEkstra = detail.extraLabel || '';
+                            infoEkstra = detail.extraValue || '';
+                            if (typeof detail.extraUsedPercent === 'number' && Number.isFinite(detail.extraUsedPercent)) {
+                                persenEkstra = Math.max(0, Math.min(100, Math.round(detail.extraUsedPercent)));
+                            }
+                        } else {
+                            var teksBadan = document.body ? (document.body.innerText || '') : '';
+                            var mLeft = teksBadan.match(/(\d{1,3})\s*%\s*(?:left|remaining|sisa)/i);
+                            var mUsed = teksBadan.match(/(\d{1,3})\s*%\s*(?:used|digunakan)/i);
+                            if (mLeft) {
+                                persen = Math.max(0, Math.min(100, parseInt(mLeft[1], 10)));
+                            } else if (mUsed) {
+                                persen = Math.max(0, Math.min(100, 100 - parseInt(mUsed[1], 10)));
+                            }
+                            var mReset = teksBadan.match(/(?:Resets?|Reset)\s+[^\n]{3,32}/i);
+                            infoReset = mReset ? mReset[0].trim() : '';
+                            var mExtra = teksBadan.match(/(?:Additional|Extra)[^\n]{0,48}/i);
+                            infoEkstra = mExtra ? mExtra[0].trim() : '';
+                        }
 
                         var avatarImg = null;
                         var imgs = document.querySelectorAll('img');
@@ -1651,9 +2149,14 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                             idVm: idVm,
                             tipeVm: tipeVm,
                             statusVm: statusVm,
+                            labelPlan: labelPlan,
+                            nilaiKuotaPlan: nilaiKuotaPlan,
                             persenKuotaMingguan: persen,
                             infoReset: infoReset,
+                            labelEkstra: labelEkstra,
                             infoEkstra: infoEkstra,
+                            persenKuotaEkstra: persenEkstra,
+                            statusAuth: authSt,
                             avatarUrl: avatarUrl
                         };
                         var hash = JSON.stringify(metaObj);
@@ -1692,6 +2195,7 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                     } catch (e) {}
                 }
 
+                window.__museKirimSync = bacaMeta;
                 setTimeout(bacaMeta, 1400);
                 setInterval(bacaMeta, 4500);
             })();

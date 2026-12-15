@@ -65,4 +65,42 @@ object PemilihMimeWeb {
             host == "meta.ai" ||
             host.endsWith(".meta.ai")
     }
+
+    /**
+     * Memastikan navigasi autentikasi Muse, Meta, dan penyedia OAuth/captcha tetap berada di
+     * dalam sesi WebView terisolasi akun, sementara tautan eksternal asing keluar ke browser sistem.
+     */
+    fun apakahHostDalamAplikasi(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        val trimmed = url.trim()
+        val lower = trimmed.lowercase(Locale.ROOT)
+        if (lower == "about:blank" || lower.startsWith("blob:") || lower.startsWith("data:")) {
+            return true
+        }
+        val uri = runCatching { URI.create(trimmed) }.getOrNull() ?: return false
+        val skema = uri.scheme?.lowercase(Locale.ROOT)
+        if (skema != "https" && skema != "http") return false
+        val host = uri.host?.lowercase(Locale.ROOT)?.trimEnd('.') ?: return false
+        return domainDalamAplikasi.any { domain ->
+            host == domain || host.endsWith(".$domain")
+        }
+    }
+
+    private val domainDalamAplikasi = listOf(
+        "muse.ai",
+        "meta.ai",
+        "meta.com",
+        "metaaivm.com",
+        "facebook.com",
+        "fb.com",
+        "instagram.com",
+        "google.com",
+        "googleusercontent.com",
+        "gstatic.com",
+        "apple.com",
+        "challenges.cloudflare.com",
+        "cloudflare.com",
+        "hcaptcha.com",
+        "recaptcha.net",
+    )
 }

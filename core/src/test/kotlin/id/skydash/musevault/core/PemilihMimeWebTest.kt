@@ -26,5 +26,13 @@ class PemilihMimeWebTest {
         assertTrue(PemilihMimeWeb.apakahOriginMuseDipercaya("https://chat.muse.ai/thread/1"))
         assertFalse(PemilihMimeWeb.apakahOriginMuseDipercaya("http://muse.ai"))
         assertFalse(PemilihMimeWeb.apakahOriginMuseDipercaya("https://evil-muse.ai"))
+
+        assertTrue(PemilihMimeWeb.apakahHostDalamAplikasi("https://muse.ai/login"))
+        assertTrue(PemilihMimeWeb.apakahHostDalamAplikasi("https://accounts.google.com/o/oauth2"))
+        assertTrue(PemilihMimeWeb.apakahHostDalamAplikasi("https://m.facebook.com/login.php"))
+        assertTrue(PemilihMimeWeb.apakahHostDalamAplikasi("https://challenges.cloudflare.com/cdn-cgi"))
+        assertTrue(PemilihMimeWeb.apakahHostDalamAplikasi("blob:https://muse.ai/1234"))
+        assertFalse(PemilihMimeWeb.apakahHostDalamAplikasi("https://github.com/fallahibagaskara"))
+        assertFalse(PemilihMimeWeb.apakahHostDalamAplikasi("intent://scan/#Intent;end"))
     }
 }

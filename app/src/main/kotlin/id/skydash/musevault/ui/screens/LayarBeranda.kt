@@ -550,8 +550,15 @@ private fun KartuDekFokus(
     )
 
     val infoBarisUtamaBawah = buildString {
-        if (resourceMuse?.persenKuotaMingguan != null) {
-            append("Sisa ${resourceMuse.persenKuotaMingguan}% • Weekly")
+        if (resourceMuse?.statusAuth == "invalid") {
+            append("Perlu login ulang")
+            if (resourceMuse.labelPlan.isNotBlank()) append(" • ${resourceMuse.labelPlan}")
+        } else if (resourceMuse?.persenKuotaMingguan != null) {
+            val labelPaket = resourceMuse.labelPlan.ifBlank { "Weekly" }
+            append("Sisa ${resourceMuse.persenKuotaMingguan}% • $labelPaket")
+        } else if (resourceMuse?.nilaiKuotaPlan?.isNotBlank() == true) {
+            val labelPaket = resourceMuse.labelPlan.ifBlank { "Plan" }
+            append("${resourceMuse.nilaiKuotaPlan} • $labelPaket")
         } else if (resourceMuse?.statusVm?.isNotBlank() == true) {
             append("VM ${resourceMuse.statusVm}")
             if (resourceMuse.tipeVm.isNotBlank()) append(" • ${formatTipeVmPendek(resourceMuse.tipeVm)}")
@@ -565,7 +572,11 @@ private fun KartuDekFokus(
 
     val infoBarisKeduaBawah = buildString {
         when {
-            resourceMuse?.infoKuotaEkstra?.isNotBlank() == true -> append(resourceMuse.infoKuotaEkstra)
+            resourceMuse?.infoKuotaEkstra?.isNotBlank() == true -> {
+                val prefiksEkstra = resourceMuse.labelEkstra.ifBlank { "Extra" }
+                append("$prefiksEkstra: ${resourceMuse.infoKuotaEkstra}")
+            }
+            resourceMuse?.infoResetMingguan?.isNotBlank() == true -> append(resourceMuse.infoResetMingguan)
             statusSesi != null && statusSesi.ramPssMb > 0f ->
                 append("RAM ${statusSesi.ramPssMb.toInt()} MB • ${akun.proxy.ringkasan()}")
             akun.catatan.isNotBlank() -> append("${akun.proxy.ringkasan()} • ${akun.catatan}")

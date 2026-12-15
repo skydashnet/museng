@@ -537,8 +537,17 @@ private fun KartuResourceVmMuse(
                             }
                         }
 
-                        if (res?.persenKuotaMingguan != null) {
-                            val persen = res.persenKuotaMingguan!!.coerceIn(0, 100)
+                        if (res?.statusAuth == "invalid") {
+                            Text(
+                                text = "Sesi Muse berakhir, buka akun untuk login ulang",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = token.amberTeks,
+                            )
+                        }
+
+                        if (res != null && (res.persenKuotaMingguan != null || res.nilaiKuotaPlan.isNotBlank())) {
+                            val persen = res.persenKuotaMingguan?.coerceIn(0, 100)
+                            val labelPaket = res.labelPlan.ifBlank { "Weekly" }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -546,15 +555,19 @@ private fun KartuResourceVmMuse(
                             ) {
                                 Text(
                                     text = if (res.infoResetMingguan.isNotBlank()) {
-                                        "Weekly • ${res.infoResetMingguan}"
+                                        "$labelPaket • ${res.infoResetMingguan}"
                                     } else {
-                                        "Weekly"
+                                        labelPaket
                                     },
                                     style = MaterialTheme.typography.labelMedium,
                                     color = token.teksSekunder,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
                                 )
+                                Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Sisa $persen%",
+                                    text = if (persen != null) "Sisa $persen%" else res.nilaiKuotaPlan,
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontWeight = FontWeight.SemiBold,
                                         fontFeatureSettings = "tnum",
@@ -562,27 +575,74 @@ private fun KartuResourceVmMuse(
                                     color = token.teksUtama,
                                 )
                             }
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(7.dp)
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(token.batasHalus),
-                            ) {
+                            if (persen != null) {
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxWidth(persen / 100f)
-                                        .fillMaxHeight()
+                                        .fillMaxWidth()
+                                        .height(7.dp)
                                         .clip(RoundedCornerShape(999.dp))
-                                        .background(if (persen <= 20) token.amberTeks else token.hijauTeks),
+                                        .background(token.batasHalus),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(persen / 100f)
+                                            .fillMaxHeight()
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(if (persen <= 20) token.amberTeks else token.hijauTeks),
+                                    )
+                                }
+                            }
+                        }
+
+                        if (res != null && (res.infoKuotaEkstra.isNotBlank() || res.persenKuotaEkstra != null)) {
+                            val persenEkstra = res.persenKuotaEkstra?.coerceIn(0, 100)
+                            val labelEkstra = res.labelEkstra.ifBlank { "Extra" }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = labelEkstra,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = token.aksenTint,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
                                 )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = res.infoKuotaEkstra.ifBlank {
+                                        if (persenEkstra != null) "$persenEkstra% terpakai" else ""
+                                    },
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    color = token.aksenTint,
+                                )
+                            }
+                            if (persenEkstra != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(5.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(token.batasHalus),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(persenEkstra / 100f)
+                                            .fillMaxHeight()
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(token.aksenTint),
+                                    )
+                                }
                             }
                         }
 
                         val metaTambahan = buildString {
-                            if (res != null && res.infoKuotaEkstra.isNotBlank()) {
-                                append(res.infoKuotaEkstra)
-                            } else if (res != null && res.idVm.isNotBlank()) {
+                            if (res != null && res.idVm.isNotBlank()) {
                                 append("VM ${res.idVm.take(12)}...")
                                 if (res.sinkronPadaMillis > 0L) {
                                     val pemformat = SimpleDateFormat("HH:mm", Locale.US)
@@ -593,13 +653,13 @@ private fun KartuResourceVmMuse(
                                 val labelSt = res.statusVm.ifBlank { "terhubung" }
                                 append("Status VM: $labelSt • Sinkron ${pemformat.format(Date(res.sinkronPadaMillis))}")
                             } else {
-                                append("Buka sesi akun ini untuk membaca status VM & avatar Muse")
+                                append("Buka sesi akun ini untuk membaca kuota, VM & avatar Muse")
                             }
                         }
                         Text(
                             text = metaTambahan,
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (res?.infoKuotaEkstra?.isNotBlank() == true) token.aksenTint else token.teksSekunder,
+                            color = token.teksSekunder,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )

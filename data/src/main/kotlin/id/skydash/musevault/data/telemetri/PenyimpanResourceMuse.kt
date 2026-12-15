@@ -27,9 +27,14 @@ private data class ResourceMuseDto(
     val idVm: String = "",
     val tipeVm: String = "",
     val statusVm: String = "",
+    val labelPlan: String = "",
+    val nilaiKuotaPlan: String = "",
     val persenKuotaMingguan: Int? = null,
     val infoResetMingguan: String = "",
+    val labelEkstra: String = "",
     val infoKuotaEkstra: String = "",
+    val persenKuotaEkstra: Int? = null,
+    val statusAuth: String = "",
     val sinkronPadaMillis: Long = 0L,
 )
 
@@ -91,9 +96,14 @@ class PenyimpanResourceMuse(
                     idVm = info.idVm.ifBlank { sebelumnya?.idVm.orEmpty() },
                     tipeVm = info.tipeVm.ifBlank { sebelumnya?.tipeVm.orEmpty() },
                     statusVm = info.statusVm.ifBlank { sebelumnya?.statusVm.orEmpty() },
+                    labelPlan = info.labelPlan.ifBlank { sebelumnya?.labelPlan.orEmpty() },
+                    nilaiKuotaPlan = info.nilaiKuotaPlan.ifBlank { sebelumnya?.nilaiKuotaPlan.orEmpty() },
                     persenKuotaMingguan = info.persenKuotaMingguan ?: sebelumnya?.persenKuotaMingguan,
                     infoResetMingguan = info.infoResetMingguan.ifBlank { sebelumnya?.infoResetMingguan.orEmpty() },
+                    labelEkstra = info.labelEkstra.ifBlank { sebelumnya?.labelEkstra.orEmpty() },
                     infoKuotaEkstra = info.infoKuotaEkstra.ifBlank { sebelumnya?.infoKuotaEkstra.orEmpty() },
+                    persenKuotaEkstra = info.persenKuotaEkstra ?: sebelumnya?.persenKuotaEkstra,
+                    statusAuth = info.statusAuth.ifBlank { sebelumnya?.statusAuth.orEmpty() },
                     sinkronPadaMillis = if (info.sinkronPadaMillis > 0L) info.sinkronPadaMillis else (sebelumnya?.sinkronPadaMillis ?: 0L),
                 )
                 tulisMetaAtomik(gabungan)
@@ -155,18 +165,7 @@ class PenyimpanResourceMuse(
                     berkasAvatar(dto.idAkun).let { it.exists() && it.length() > 0L } -> berkasAvatar(dto.idAkun).absolutePath
                     else -> ""
                 }
-                hasil[dto.idAkun] = InfoResourceMuse(
-                    idAkun = dto.idAkun,
-                    pathAvatarLokal = avatarPath,
-                    urlAvatarAsal = dto.urlAvatarAsal,
-                    idVm = dto.idVm,
-                    tipeVm = dto.tipeVm,
-                    statusVm = dto.statusVm,
-                    persenKuotaMingguan = dto.persenKuotaMingguan,
-                    infoResetMingguan = dto.infoResetMingguan,
-                    infoKuotaEkstra = dto.infoKuotaEkstra,
-                    sinkronPadaMillis = dto.sinkronPadaMillis,
-                )
+                hasil[dto.idAkun] = dto.keDomain(avatarPath)
             }
         return hasil
     }
@@ -189,19 +188,26 @@ class PenyimpanResourceMuse(
             berkasAvatar(idAkun).let { it.exists() && it.length() > 0L } -> berkasAvatar(idAkun).absolutePath
             else -> ""
         }
-        return InfoResourceMuse(
-            idAkun = dto.idAkun,
-            pathAvatarLokal = av,
-            urlAvatarAsal = dto.urlAvatarAsal,
-            idVm = dto.idVm,
-            tipeVm = dto.tipeVm,
-            statusVm = dto.statusVm,
-            persenKuotaMingguan = dto.persenKuotaMingguan,
-            infoResetMingguan = dto.infoResetMingguan,
-            infoKuotaEkstra = dto.infoKuotaEkstra,
-            sinkronPadaMillis = dto.sinkronPadaMillis,
-        )
+        return dto.keDomain(av)
     }
+
+    private fun ResourceMuseDto.keDomain(avatarPath: String): InfoResourceMuse = InfoResourceMuse(
+        idAkun = idAkun,
+        pathAvatarLokal = avatarPath,
+        urlAvatarAsal = urlAvatarAsal,
+        idVm = idVm,
+        tipeVm = tipeVm,
+        statusVm = statusVm,
+        labelPlan = labelPlan,
+        nilaiKuotaPlan = nilaiKuotaPlan,
+        persenKuotaMingguan = persenKuotaMingguan,
+        infoResetMingguan = infoResetMingguan,
+        labelEkstra = labelEkstra,
+        infoKuotaEkstra = infoKuotaEkstra,
+        persenKuotaEkstra = persenKuotaEkstra,
+        statusAuth = statusAuth,
+        sinkronPadaMillis = sinkronPadaMillis,
+    )
 
     private fun tulisMetaAtomik(info: InfoResourceMuse) {
         val tujuan = berkasMeta(info.idAkun)
@@ -213,9 +219,14 @@ class PenyimpanResourceMuse(
             idVm = info.idVm,
             tipeVm = info.tipeVm,
             statusVm = info.statusVm,
+            labelPlan = info.labelPlan,
+            nilaiKuotaPlan = info.nilaiKuotaPlan,
             persenKuotaMingguan = info.persenKuotaMingguan,
             infoResetMingguan = info.infoResetMingguan,
+            labelEkstra = info.labelEkstra,
             infoKuotaEkstra = info.infoKuotaEkstra,
+            persenKuotaEkstra = info.persenKuotaEkstra,
+            statusAuth = info.statusAuth,
             sinkronPadaMillis = info.sinkronPadaMillis,
         )
         sementara.writeText(json.encodeToString(dto))
