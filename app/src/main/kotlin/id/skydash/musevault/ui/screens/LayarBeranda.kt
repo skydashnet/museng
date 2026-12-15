@@ -86,6 +86,7 @@ import id.skydash.musevault.designsystem.TombolSekunderMuse
 import id.skydash.musevault.designsystem.TombolUtamaMuse
 import id.skydash.musevault.domain.model.AkunMuse
 import id.skydash.musevault.domain.model.InfoResourceMuse
+import id.skydash.musevault.domain.model.ModeAutoApprove
 import id.skydash.musevault.domain.model.StatusSesiAktif
 import id.skydash.musevault.ui.viewmodel.BerandaUiState
 import id.skydash.musevault.ui.viewmodel.BerandaViewModel
@@ -344,7 +345,7 @@ private fun HeaderBerandaIos(
                         ),
                 )
                 val infoKoneksi = when {
-                    state.sedangMenyegarkan -> "Mengukur koneksi muse.ai..."
+                    state.sedangMenyegarkan -> "Menyinkronkan kuota & koneksi..."
                     online -> "Online • ${state.telemetri.latensiMuseMs} ms"
                     state.telemetri.terakhirDicekJam != "--:--:--" -> "Offline • muse.ai tidak terjangkau"
                     else -> "Siap"
@@ -641,7 +642,12 @@ private fun KartuDekFokus(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = akun.email.ifBlank { akun.urlAwal.removePrefix("https://") },
+                        text = buildString {
+                            append(akun.email.ifBlank { akun.urlAwal.removePrefix("https://") })
+                            if (akun.modeAutoApprove != ModeAutoApprove.MATI) {
+                                append(" • Auto: ${akun.modeAutoApprove.label}")
+                            }
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = Color.White.copy(alpha = 0.90f),
                         maxLines = 1,

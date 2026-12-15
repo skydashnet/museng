@@ -97,7 +97,10 @@ class PelacakProsesSesi(
             val daftarSlot = bacaPetaSlot()
             val target = daftarSlot.firstOrNull { it.idAkun == idAkun }
             if (target != null) {
-                prosesAktif[target.indeksSlot]?.let { Process.killProcess(it.pid) }
+                prosesAktif[target.indeksSlot]?.let {
+                    Process.killProcess(it.pid)
+                    delay(120)
+                }
             }
             val sisa = daftarSlot.filterNot { it.idAkun == idAkun }
             simpanPetaSlot(sisa)
@@ -138,6 +141,7 @@ class PelacakProsesSesi(
             withContext(Dispatchers.IO) {
                 File(context.dataDir, "app_webview_$suffix").deleteRecursively()
                 File(context.cacheDir, "WebView/$suffix").deleteRecursively()
+                File(direktoriSesi, "cookie_sync_$suffix.txt").delete()
             }
             _sesiAktif.value = hitungStatusLive(bacaPetaSlot(), ambilProsesSlotBerjalan())
         }.fold(

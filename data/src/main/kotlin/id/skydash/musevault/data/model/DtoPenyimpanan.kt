@@ -5,6 +5,7 @@ import id.skydash.musevault.core.WarnaPenandaAkun
 import id.skydash.musevault.domain.model.AkunMuse
 import id.skydash.musevault.domain.model.JenisProxy
 import id.skydash.musevault.domain.model.KonfigurasiProxy
+import id.skydash.musevault.domain.model.ModeAutoApprove
 import id.skydash.musevault.domain.model.ModePeramban
 import id.skydash.musevault.domain.model.ModeTema
 import id.skydash.musevault.domain.model.PengaturanAplikasi
@@ -27,7 +28,8 @@ data class AkunMuseDto(
     val warnaPenanda: String = WarnaPenandaAkun.BIRU_CERULEAN.name,
     val catatan: String = "",
     val urlAwal: String = KonstantaMuse.URL_BAWAAN_MUSE,
-    val modePeramban: String = ModePeramban.MOBILE.name,
+    val modePeramban: String = ModePeramban.DESKTOP.name,
+    val modeAutoApprove: String = ModeAutoApprove.MATI.name,
     val proxy: ProxyDto = ProxyDto(),
     val cookieSesiMentah: String = "",
     val cookieSesiVersi: Long = 0L,
@@ -84,7 +86,8 @@ fun AkunMuseDto.toDomain(): AkunMuse = AkunMuse(
     warnaPenanda = runCatching { WarnaPenandaAkun.valueOf(warnaPenanda) }.getOrDefault(WarnaPenandaAkun.BIRU_CERULEAN),
     catatan = catatan,
     urlAwal = KonstantaMuse.normalisasiUrlAwal(urlAwal),
-    modePeramban = runCatching { ModePeramban.valueOf(modePeramban) }.getOrDefault(ModePeramban.MOBILE),
+    modePeramban = runCatching { ModePeramban.valueOf(modePeramban) }.getOrDefault(ModePeramban.DESKTOP),
+    modeAutoApprove = runCatching { ModeAutoApprove.valueOf(modeAutoApprove) }.getOrDefault(ModeAutoApprove.MATI),
     proxy = proxy.toDomain(),
     cookieSesiMentah = cookieSesiMentah,
     cookieSesiVersi = cookieSesiVersi,
@@ -101,6 +104,7 @@ fun AkunMuse.toDto(): AkunMuseDto = AkunMuseDto(
     catatan = catatan,
     urlAwal = urlAwal,
     modePeramban = modePeramban.name,
+    modeAutoApprove = modeAutoApprove.name,
     proxy = proxy.toDto(),
     cookieSesiMentah = cookieSesiMentah,
     cookieSesiVersi = cookieSesiVersi,

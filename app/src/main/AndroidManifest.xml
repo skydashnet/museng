@@ -3,6 +3,9 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
@@ -130,6 +133,26 @@
             android:process=":sesi_9"
             android:taskAffinity="id.skydash.musevault.sesi_9"
             android:windowSoftInputMode="adjustResize" />
+
+        <service
+            android:name=".sesi.LayananPenjagaAutoApprove"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Memantau persetujuan satu kali (Auto-Approve) akun Muse di latar belakang atas permintaan pengguna." />
+        </service>
+
+        <service android:name=".sesi.SesiSyncSlot0Service" android:exported="false" android:process=":sesi_0" />
+        <service android:name=".sesi.SesiSyncSlot1Service" android:exported="false" android:process=":sesi_1" />
+        <service android:name=".sesi.SesiSyncSlot2Service" android:exported="false" android:process=":sesi_2" />
+        <service android:name=".sesi.SesiSyncSlot3Service" android:exported="false" android:process=":sesi_3" />
+        <service android:name=".sesi.SesiSyncSlot4Service" android:exported="false" android:process=":sesi_4" />
+        <service android:name=".sesi.SesiSyncSlot5Service" android:exported="false" android:process=":sesi_5" />
+        <service android:name=".sesi.SesiSyncSlot6Service" android:exported="false" android:process=":sesi_6" />
+        <service android:name=".sesi.SesiSyncSlot7Service" android:exported="false" android:process=":sesi_7" />
+        <service android:name=".sesi.SesiSyncSlot8Service" android:exported="false" android:process=":sesi_8" />
+        <service android:name=".sesi.SesiSyncSlot9Service" android:exported="false" android:process=":sesi_9" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

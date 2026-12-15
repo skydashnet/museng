@@ -20,6 +20,12 @@ enum class ModeTema(val label: String) {
     GELAP("Gelap"),
 }
 
+enum class ModeAutoApprove(val label: String) {
+    MATI("Mati"),
+    TERFILTER("Terfilter"),
+    PENUH("Penuh"),
+}
+
 data class KonfigurasiProxy(
     val jenis: JenisProxy = JenisProxy.TANPA_PROXY,
     val host: String = "",
@@ -44,7 +50,8 @@ data class AkunMuse(
     val warnaPenanda: WarnaPenandaAkun = WarnaPenandaAkun.BIRU_CERULEAN,
     val catatan: String = "",
     val urlAwal: String = KonstantaMuse.URL_BAWAAN_MUSE,
-    val modePeramban: ModePeramban = ModePeramban.MOBILE,
+    val modePeramban: ModePeramban = ModePeramban.DESKTOP,
+    val modeAutoApprove: ModeAutoApprove = ModeAutoApprove.MATI,
     val proxy: KonfigurasiProxy = KonfigurasiProxy(),
     val cookieSesiMentah: String = "",
     val cookieSesiVersi: Long = 0L,
@@ -76,6 +83,13 @@ data class StatusSesiAktif(
     val namaProses: String,
     val dibukaPadaMillis: Long,
     val ramPssMb: Float = 0f,
+)
+
+data class CatatanAutoApprove(
+    val idAkun: String,
+    val namaAkun: String,
+    val labelTombol: String,
+    val waktuMillis: Long,
 )
 
 data class InfoResourceMuse(

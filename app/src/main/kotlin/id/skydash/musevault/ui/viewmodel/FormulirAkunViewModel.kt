@@ -12,6 +12,7 @@ import id.skydash.musevault.di.WadahAplikasi
 import id.skydash.musevault.domain.model.AkunMuse
 import id.skydash.musevault.domain.model.JenisProxy
 import id.skydash.musevault.domain.model.KonfigurasiProxy
+import id.skydash.musevault.domain.model.ModeAutoApprove
 import id.skydash.musevault.domain.model.ModePeramban
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,7 +33,8 @@ data class FormulirAkunUiState(
     val warnaPenanda: WarnaPenandaAkun = WarnaPenandaAkun.BIRU_CERULEAN,
     val catatan: String = "",
     val urlAwal: String = KonstantaMuse.URL_BAWAAN_MUSE,
-    val modePeramban: ModePeramban = ModePeramban.MOBILE,
+    val modePeramban: ModePeramban = ModePeramban.DESKTOP,
+    val modeAutoApprove: ModeAutoApprove = ModeAutoApprove.MATI,
     val jenisProxy: JenisProxy = JenisProxy.TANPA_PROXY,
     val hostProxy: String = "",
     val portProxy: String = "",
@@ -77,6 +79,7 @@ class FormulirAkunViewModel(
                             catatan = a.catatan,
                             urlAwal = a.urlAwal,
                             modePeramban = a.modePeramban,
+                            modeAutoApprove = a.modeAutoApprove,
                             jenisProxy = a.proxy.jenis,
                             hostProxy = a.proxy.host,
                             portProxy = if (a.proxy.port > 0) a.proxy.port.toString() else "",
@@ -112,6 +115,7 @@ class FormulirAkunViewModel(
     fun ubahCatatan(v: String) = _uiState.update { it.copy(catatan = v) }
     fun ubahUrlAwal(v: String) = _uiState.update { it.copy(urlAwal = v) }
     fun pilihModePeramban(m: ModePeramban) = _uiState.update { it.copy(modePeramban = m) }
+    fun pilihModeAutoApprove(m: ModeAutoApprove) = _uiState.update { it.copy(modeAutoApprove = m) }
     fun pilihJenisProxy(j: JenisProxy) = _uiState.update {
         it.copy(jenisProxy = j, hasilUjiProxy = null, ujiProxySukses = null, pesanKesalahan = null)
     }
@@ -239,6 +243,7 @@ class FormulirAkunViewModel(
             catatan = state.catatan,
             urlAwal = state.urlAwal,
             modePeramban = state.modePeramban,
+            modeAutoApprove = state.modeAutoApprove,
             cookieSesiMentah = state.cookieSesiMentah,
             proxy = KonfigurasiProxy(
                 jenis = state.jenisProxy,

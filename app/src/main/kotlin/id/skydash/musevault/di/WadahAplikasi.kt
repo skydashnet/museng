@@ -8,6 +8,7 @@ import id.skydash.musevault.data.pembaruan.PemeriksaPembaruanGithub
 import id.skydash.musevault.data.penyimpanan.GudangAkunLokal
 import id.skydash.musevault.data.sesi.PelacakProsesSesi
 import id.skydash.musevault.data.telemetri.PengelolaTelemetriSistem
+import id.skydash.musevault.data.telemetri.PenyimpanLogAutoApprove
 import id.skydash.musevault.data.telemetri.PenyimpanResourceMuse
 import id.skydash.musevault.domain.usecase.AmatiDaftarAkunUseCase
 import id.skydash.musevault.domain.usecase.CekPembaruanUseCase
@@ -18,6 +19,7 @@ import id.skydash.musevault.domain.usecase.KelolaSesiUseCase
 import id.skydash.musevault.domain.usecase.SimpanAkunUseCase
 import id.skydash.musevault.domain.usecase.UjiProxyUseCase
 import id.skydash.musevault.sesi.PeluncurSesiAndroid
+import id.skydash.musevault.sesi.PengelolaSinkronLatar
 
 class WadahAplikasi(context: Context) {
     private val konteksAplikasi = context.applicationContext
@@ -26,6 +28,14 @@ class WadahAplikasi(context: Context) {
     val pelacakProsesSesi = PelacakProsesSesi(konteksAplikasi)
     val pengelolaTelemetri = PengelolaTelemetriSistem(konteksAplikasi)
     val penyimpanResourceMuse = PenyimpanResourceMuse(konteksAplikasi)
+    val penyimpanLogAutoApprove = PenyimpanLogAutoApprove(konteksAplikasi)
+    val pengelolaSinkronLatar = PengelolaSinkronLatar(
+        context = konteksAplikasi,
+        gudangAkunLokal = gudangAkunLokal,
+        pelacakProsesSesi = pelacakProsesSesi,
+        penyimpanResourceMuse = penyimpanResourceMuse,
+        penyimpanLogAutoApprove = penyimpanLogAutoApprove,
+    )
     private val pengujiProxy = PengujiProxySocket()
     private val pemeriksaPembaruan = PemeriksaPembaruanGithub(
         context = konteksAplikasi,

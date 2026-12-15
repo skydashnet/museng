@@ -3,6 +3,7 @@ package id.skydash.musevault.domain.repository
 import id.skydash.musevault.core.Hasil
 import id.skydash.musevault.domain.model.AkunMuse
 import id.skydash.musevault.domain.model.AktivitasHarian
+import id.skydash.musevault.domain.model.CatatanAutoApprove
 import id.skydash.musevault.domain.model.HasilUjiProxy
 import id.skydash.musevault.domain.model.InfoResourceMuse
 import id.skydash.musevault.domain.model.KonfigurasiProxy
@@ -52,6 +53,15 @@ interface PengelolaResourceMuse {
     suspend fun simpanResource(info: InfoResourceMuse)
     suspend fun simpanAvatarByte(idAkun: String, bytes: ByteArray): String?
     suspend fun hapusResource(idAkun: String)
+}
+
+interface PengelolaLogAutoApprove {
+    fun amatiLog(): Flow<List<CatatanAutoApprove>>
+    suspend fun segarkanDariDisk(): List<CatatanAutoApprove>
+    suspend fun tambahCatatan(daftar: List<CatatanAutoApprove>)
+    suspend fun bersihkanLog()
+    fun simpanUrlTerakhirMuse(idAkun: String, url: String?)
+    fun ambilUrlTerakhirMuse(idAkun: String): String
 }
 
 interface PengujiJaringanProxy {

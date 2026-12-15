@@ -60,7 +60,11 @@ class BerandaViewModel(
         filterAktif,
         combine(
             telemetri,
-            combine(kesalahanMuat, sudahMuatAwal, sedangMenyegarkan) { err, loaded, refresh ->
+            combine(
+                kesalahanMuat,
+                sudahMuatAwal,
+                combine(sedangMenyegarkan, wadah.pengelolaSinkronLatar.sedangSinkronSemua) { r, s -> r || s },
+            ) { err, loaded, refresh ->
                 Triple(err, loaded, refresh)
             },
         ) { dataTelemetri, flags -> dataTelemetri to flags },
@@ -102,7 +106,7 @@ class BerandaViewModel(
     )
 
     init {
-        muatUlang()
+        segarkanStatusSesi()
     }
 
     fun muatUlang() {
@@ -115,6 +119,10 @@ class BerandaViewModel(
                     wadah.penyimpanResourceMuse.segarkanDariDisk()
                     telemetri.value = wadah.pengelolaTelemetri.ukurTelemetriDanPing()
                     sudahMuatAwal.value = true
+                    val (sukses, total) = wadah.pengelolaSinkronLatar.sinkronkanSemuaKuotaTanpaBuka()
+                    if (total > 0) {
+                        _efek.emit("Kuota tersinkron: $sukses/$total akun.")
+                    }
                 }
                 is Hasil.Gagal -> {
                     kesalahanMuat.value = hasil.kesalahan.pesan
@@ -127,10 +135,15 @@ class BerandaViewModel(
 
     fun segarkanStatusSesi() {
         viewModelScope.launch {
-            wadah.gudangAkunLokal.ambilSemuaAkun()
-            wadah.kelolaSesi.segarkanStatus()
-            wadah.penyimpanResourceMuse.segarkanDariDisk()
-            telemetri.value = wadah.pengelolaTelemetri.ukurTelemetriDanPing()
+            when (val hasil = wadah.gudangAkunLokal.ambilSemuaAkun()) {
+                is Hasil.Sukses -> {
+                    wadah.kelolaSesi.segarkanStatus()
+                    wadah.penyimpanResourceMuse.segarkanDariDisk()
+                    telemetri.value = wadah.pengelolaTelemetri.ukurTelemetriDanPing()
+                }
+                is Hasil.Gagal -> kesalahanMuat.value = hasil.kesalahan.pesan
+            }
+            sudahMuatAwal.value = true
         }
     }
 

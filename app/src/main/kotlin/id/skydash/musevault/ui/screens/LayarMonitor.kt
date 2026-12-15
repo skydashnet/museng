@@ -1,7 +1,13 @@
 package id.skydash.musevault.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,10 +47,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -54,8 +62,12 @@ import id.skydash.musevault.designsystem.AvatarAkunMuse
 import id.skydash.musevault.designsystem.KartuPermukaan
 import id.skydash.musevault.designsystem.LocalTokenMuse
 import id.skydash.musevault.designsystem.TombolBulatHeader
+import id.skydash.musevault.domain.model.AkunMuse
 import id.skydash.musevault.domain.model.AktivitasHarian
+import id.skydash.musevault.domain.model.ModeAutoApprove
 import id.skydash.musevault.domain.model.TelemetriSistem
+import id.skydash.musevault.designsystem.TombolSekunderMuse
+import id.skydash.musevault.designsystem.TombolUtamaMuse
 import id.skydash.musevault.ui.viewmodel.MonitorUiState
 import id.skydash.musevault.ui.viewmodel.MonitorViewModel
 import java.text.SimpleDateFormat
@@ -89,9 +101,12 @@ fun LayarMonitor(
 
     KontenMonitor(
         state = state,
-        saatSegarkan = viewModel::segarkanSemua,
+        saatSegarkan = viewModel::segarkanDanSinkronKuota,
         saatTambahAkun = saatTambahAkun,
         saatBukaAkun = viewModel::bukaAkun,
+        saatUbahAutoApprove = viewModel::ubahModeAutoApprove,
+        saatAlihAutoApproveLatar = viewModel::alihAutoApproveLatar,
+        saatBersihkanLogAutoApprove = viewModel::bersihkanLogAutoApprove,
     )
 }
 
@@ -101,6 +116,9 @@ private fun KontenMonitor(
     saatSegarkan: () -> Unit,
     saatTambahAkun: () -> Unit,
     saatBukaAkun: (String) -> Unit,
+    saatUbahAutoApprove: (AkunMuse, ModeAutoApprove) -> Unit,
+    saatAlihAutoApproveLatar: (android.content.Context) -> Unit,
+    saatBersihkanLogAutoApprove: () -> Unit,
 ) {
     val token = LocalTokenMuse.current
     val totalRamSlotMb = state.sesiAktif.values.sumOf { it.ramPssMb.toDouble() }.toFloat()
@@ -162,6 +180,15 @@ private fun KontenMonitor(
                 state = state,
                 totalRamSlotMb = totalRamSlotMb,
                 saatBukaAkun = saatBukaAkun,
+                saatUbahAutoApprove = saatUbahAutoApprove,
+            )
+        }
+
+        Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+            KartuAutoApproveLatar(
+                state = state,
+                saatAlihAutoApproveLatar = saatAlihAutoApproveLatar,
+                saatBersihkanLog = saatBersihkanLogAutoApprove,
             )
         }
     }
@@ -404,6 +431,7 @@ private fun KartuResourceVmMuse(
     state: MonitorUiState,
     totalRamSlotMb: Float,
     saatBukaAkun: (String) -> Unit,
+    saatUbahAutoApprove: (AkunMuse, ModeAutoApprove) -> Unit,
 ) {
     val token = LocalTokenMuse.current
     val jumlahVmTersinkron = state.daftarAkun.count {
@@ -412,11 +440,24 @@ private fun KartuResourceVmMuse(
     }
 
     KartuPermukaan(jarakDalam = PaddingValues(18.dp)) {
-        Text(
-            text = "Resource VM & Kuota Muse",
-            style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
-            color = token.teksUtama,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Resource VM & Kuota Muse",
+                style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
+                color = token.teksUtama,
+            )
+            if (state.sedangSinkronKuota) {
+                Text(
+                    text = "Menyinkronkan...",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = token.aksenTint,
+                )
+            }
+        }
         Spacer(modifier = Modifier.height(12.dp))
 
         Row(
@@ -653,7 +694,7 @@ private fun KartuResourceVmMuse(
                                 val labelSt = res.statusVm.ifBlank { "terhubung" }
                                 append("Status VM: $labelSt • Sinkron ${pemformat.format(Date(res.sinkronPadaMillis))}")
                             } else {
-                                append("Buka sesi akun ini untuk membaca kuota, VM & avatar Muse")
+                                append("Tekan segarkan (↻) di kanan atas untuk sinkron kuota tanpa buka tab")
                             }
                         }
                         Text(
@@ -663,6 +704,44 @@ private fun KartuResourceVmMuse(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Auto-Approve:",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = token.teksSekunder,
+                            )
+                            ModeAutoApprove.entries.forEach { modeAa ->
+                                val terpilih = akun.modeAutoApprove == modeAa
+                                val warnaAktif = when (modeAa) {
+                                    ModeAutoApprove.MATI -> token.teksUtama
+                                    ModeAutoApprove.TERFILTER -> token.hijauTeks
+                                    ModeAutoApprove.PENUH -> token.amberTeks
+                                }
+                                Surface(
+                                    onClick = { saatUbahAutoApprove(akun, modeAa) },
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (terpilih) token.kartuUtama else Color.Transparent,
+                                    border = BorderStroke(
+                                        width = if (terpilih) 1.dp else 0.5.dp,
+                                        color = if (terpilih) warnaAktif else token.batasHalus,
+                                    ),
+                                ) {
+                                    Text(
+                                        text = modeAa.label,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = if (terpilih) FontWeight.SemiBold else FontWeight.Normal,
+                                        ),
+                                        color = if (terpilih) warnaAktif else token.teksSekunder,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     if (indeks < state.daftarAkun.lastIndex) {
@@ -670,6 +749,128 @@ private fun KartuResourceVmMuse(
                             thickness = 0.5.dp,
                             color = token.pemisahIos,
                             modifier = Modifier.padding(start = 70.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KartuAutoApproveLatar(
+    state: MonitorUiState,
+    saatAlihAutoApproveLatar: (android.content.Context) -> Unit,
+    saatBersihkanLog: () -> Unit,
+) {
+    val token = LocalTokenMuse.current
+    val konteks = LocalContext.current
+    val pemintaIzinNotif = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) {
+        saatAlihAutoApproveLatar(konteks)
+    }
+
+    KartuPermukaan(jarakDalam = PaddingValues(18.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Auto-Approve Latar",
+                style = MaterialTheme.typography.titleMedium,
+                color = token.teksUtama,
+            )
+            Text(
+                text = if (state.autoApproveLatarAktif) "Aktif" else "Mati",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = if (state.autoApproveLatarAktif) token.hijauTeks else token.teksSekunder,
+            )
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "Memantau hingga 3 akun secara bergiliran di latar belakang (notifikasi persisten). Tombol Allow/Approve sekali klik ditekan sesuai mode akun, sedangkan Always allow tetap manual.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = token.teksSekunder,
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        if (state.autoApproveLatarAktif) {
+            TombolSekunderMuse(
+                teks = "Hentikan Auto-Approve Latar",
+                saatKlik = { saatAlihAutoApproveLatar(konteks) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        } else {
+            TombolUtamaMuse(
+                teks = "Aktifkan Auto-Approve Latar",
+                saatKlik = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        ContextCompat.checkSelfPermission(konteks, Manifest.permission.POST_NOTIFICATIONS) !=
+                        PackageManager.PERMISSION_GRANTED
+                    ) {
+                        pemintaIzinNotif.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        saatAlihAutoApproveLatar(konteks)
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Riwayat Persetujuan Otomatis",
+                style = MaterialTheme.typography.labelLarge,
+                color = token.teksUtama,
+            )
+            if (state.logAutoApprove.isNotEmpty()) {
+                Text(
+                    text = "Bersihkan",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = token.aksenTint,
+                    modifier = Modifier.clickable(onClick = saatBersihkanLog),
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        if (state.logAutoApprove.isEmpty()) {
+            Text(
+                text = "Belum ada klik persetujuan otomatis yang tercatat.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = token.teksSekunder,
+            )
+        } else {
+            val pemformat = SimpleDateFormat("dd MMM HH:mm", Locale.US)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                state.logAutoApprove.takeLast(10).reversed().forEach { log ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(token.kartuSekunder)
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "${log.namaAkun} • ${log.labelTombol}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = token.teksUtama,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = pemformat.format(Date(log.waktuMillis)),
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                            color = token.teksSekunder,
                         )
                     }
                 }

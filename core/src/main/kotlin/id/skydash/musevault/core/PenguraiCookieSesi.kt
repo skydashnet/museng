@@ -16,12 +16,13 @@ data class EntriCookieSesi(
     val hostOnly: Boolean = false,
     val kedaluwarsaDetik: Long? = null,
     val sameSite: String? = null,
+    val sesi: Boolean = false,
 )
 
 object PenguraiCookieSesi {
 
     fun urai(masukan: String, urlDefault: String = KonstantaMuse.URL_BAWAAN_MUSE): List<EntriCookieSesi> {
-        val mentah = masukan.trim()
+        val mentah = masukan.trimStart('\uFEFF').trim()
         if (mentah.isEmpty()) return emptyList()
 
         val dariJson = if (mentah.startsWith("[") || mentah.startsWith("{")) {
@@ -36,11 +37,30 @@ object PenguraiCookieSesi {
             .filter { line ->
                 line.isNotEmpty() && (!line.startsWith("#") || line.startsWith("#HttpOnly_", ignoreCase = true))
             }
-        if (barisNetscape.any { it.count { ch -> ch == '\t' } >= 6 }) {
-            return uraiNetscape(barisNetscape, urlDefault)
+        val tampakNetscape = barisNetscape.any { line ->
+            val tanpaPrefix = if (line.startsWith("#HttpOnly_", ignoreCase = true)) {
+                line.substring("#HttpOnly_".length)
+            } else {
+                line
+            }
+            tanpaPrefix.count { it == '\t' } >= 5 ||
+                tanpaPrefix.split(Regex("\\s+")).filter { it.isNotEmpty() }.size >= 7
+        }
+        if (tampakNetscape) {
+            val hasilNetscape = uraiNetscape(barisNetscape, urlDefault)
+            if (hasilNetscape.isNotEmpty()) return hasilNetscape
         }
 
         return uraiHeaderCookie(mentah, urlDefault)
+    }
+
+    fun apakahKedaluwarsa(
+        entri: EntriCookieSesi,
+        sekarangDetik: Long = System.currentTimeMillis() / 1000L,
+    ): Boolean {
+        if (entri.sesi) return false
+        val exp = entri.kedaluwarsaDetik ?: return false
+        return exp in 1L..sekarangDetik
     }
 
     fun buatHeaderSetCookie(entri: EntriCookieSesi): String {
@@ -48,6 +68,8 @@ object PenguraiCookieSesi {
         val nilaiBersih = entri.nilai.replace("\r", "").replace("\n", "")
         val isHostPrefix = namaBersih.startsWith("__Host-")
         val isSecurePrefix = namaBersih.startsWith("__Secure-")
+        val sameSiteValid = normalisasiSameSite(entri.sameSite)
+        val wajibAman = entri.aman || isHostPrefix || isSecurePrefix || sameSiteValid.equals("None", ignoreCase = true)
 
         val bagian = mutableListOf("$namaBersih=$nilaiBersih")
         val pathFinal = if (isHostPrefix) "/" else entri.path.ifBlank { "/" }
@@ -56,22 +78,19 @@ object PenguraiCookieSesi {
         if (!isHostPrefix && !entri.hostOnly && entri.domain.isNotBlank()) {
             bagian.add("Domain=${entri.domain.trim()}")
         }
-        if (isHostPrefix || isSecurePrefix || entri.aman) {
+        if (wajibAman) {
             bagian.add("Secure")
         }
         if (entri.httpOnly) {
             bagian.add("HttpOnly")
         }
-        val sameSiteValid = entri.sameSite?.takeIf {
-            !it.equals("None", ignoreCase = true) || isHostPrefix || isSecurePrefix || entri.aman
-        }
         if (!sameSiteValid.isNullOrBlank()) {
             bagian.add("SameSite=$sameSiteValid")
         }
-        val exp = entri.kedaluwarsaDetik
+        val exp = if (entri.sesi) null else entri.kedaluwarsaDetik
         if (exp != null && exp > 0L) {
             val formatRfc = SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss 'GMT'", Locale.US).apply {
-                timeZone = TimeZone.getTimeZone("UTC")
+                timeZone = TimeZone.getTimeZone("GMT")
             }
             bagian.add("Expires=${formatRfc.format(Date(exp * 1000L))}")
         }
@@ -80,12 +99,18 @@ object PenguraiCookieSesi {
 
     fun ringkasan(daftar: List<EntriCookieSesi>): String {
         if (daftar.isEmpty()) return "Tidak ada cookie valid"
+        val aktif = daftar.count { !apakahKedaluwarsa(it) }
+        val expired = daftar.size - aktif
         val hostUnik = daftar
             .map { it.domain.trim().trimStart('.').ifBlank { "muse.ai" } }
             .distinct()
         val preview = hostUnik.take(3).joinToString(", ")
         val sisa = if (hostUnik.size > 3) ", +${hostUnik.size - 3} lainnya" else ""
-        return "${daftar.size} cookie siap diimpor ($preview$sisa)"
+        return if (expired > 0) {
+            "$aktif/${daftar.size} cookie aktif siap diimpor ($expired kedaluwarsa) ($preview$sisa)"
+        } else {
+            "${daftar.size} cookie siap diimpor ($preview$sisa)"
+        }
     }
 
     private fun uraiNetscape(daftarBaris: List<String>, urlDefault: String): List<EntriCookieSesi> {
@@ -93,29 +118,35 @@ object PenguraiCookieSesi {
         for (barisAsli in daftarBaris) {
             val httpOnlyPrefix = barisAsli.startsWith("#HttpOnly_", ignoreCase = true)
             val baris = if (httpOnlyPrefix) barisAsli.substring("#HttpOnly_".length) else barisAsli
-            val kolom = baris.split("\t", limit = 7)
+            val kolom = if (baris.count { it == '\t' } >= 5) {
+                baris.split("\t", limit = 7)
+            } else {
+                baris.split(Regex("\\s+"), limit = 7)
+            }
             if (kolom.size < 7) continue
 
             val domain = kolom[0].trim()
             val subDomain = kolom[1].trim().equals("TRUE", ignoreCase = true)
             val path = kolom[2].trim().ifBlank { "/" }
             val secure = kolom[3].trim().equals("TRUE", ignoreCase = true)
-            val exp = kolom[4].trim().toLongOrNull()
+            val expRaw = kolom[4].trim().toDoubleOrNull()?.toLong()
+            val exp = normalisasiDetikKedaluwarsa(expRaw)
             val nama = kolom[5].trim()
-            val nilai = kolom[6]
+            val nilai = kolom[6].trimEnd('\r', '\n')
             if (nama.isEmpty() || domain.isEmpty()) continue
 
             hasil.add(
                 EntriCookieSesi(
-                    urlOrigin = bentukUrlOrigin(domain, secure, urlDefault),
+                    urlOrigin = bentukUrlOrigin(domain, path, urlDefault),
                     nama = nama,
                     nilai = nilai,
                     domain = domain,
                     path = path,
                     aman = secure,
                     httpOnly = httpOnlyPrefix,
-                    hostOnly = !subDomain && !domain.startsWith("."),
+                    hostOnly = !subDomain,
                     kedaluwarsaDetik = exp,
+                    sesi = exp == null,
                 ),
             )
         }
@@ -128,7 +159,7 @@ object PenguraiCookieSesi {
             .removePrefix("cookie:")
             .trim()
         val hostDefault = ekstrakHost(urlDefault).ifBlank { "muse.ai" }
-        val originDefault = "https://$hostDefault"
+        val domainDefault = if (hostDefault.startsWith(".")) hostDefault else ".$hostDefault"
 
         return bersih.split(";").mapNotNull { segmen ->
             val potong = segmen.trim()
@@ -137,15 +168,16 @@ object PenguraiCookieSesi {
             val nama = potong.substring(0, idx).trim()
             val nilai = potong.substring(idx + 1).trim()
             if (nama.isEmpty()) return@mapNotNull null
+            val isHost = nama.startsWith("__Host-")
             EntriCookieSesi(
-                urlOrigin = originDefault,
+                urlOrigin = bentukUrlOrigin(hostDefault, "/", urlDefault),
                 nama = nama,
                 nilai = nilai,
-                domain = hostDefault,
+                domain = if (isHost) hostDefault else domainDefault,
                 path = "/",
                 aman = true,
                 httpOnly = false,
-                hostOnly = true,
+                hostOnly = isHost,
             )
         }
     }
@@ -157,7 +189,12 @@ object PenguraiCookieSesi {
             is List<*> -> akar.filterIsInstance<Map<String, Any?>>()
             is Map<*, *> -> {
                 val dariCookies = (akar["cookies"] as? List<*>)?.filterIsInstance<Map<String, Any?>>()
-                dariCookies ?: listOf(akar.entries.associate { (k, v) -> k.toString() to v })
+                val dariBackupSwitcher = (akar["accounts"] as? List<*>)
+                    ?.filterIsInstance<Map<*, *>>()
+                    ?.firstOrNull()
+                    ?.let { it["cookies"] as? List<*> }
+                    ?.filterIsInstance<Map<String, Any?>>()
+                dariCookies ?: dariBackupSwitcher ?: listOf(akar.entries.associate { (k, v) -> k.toString() to v })
             }
             else -> return null
         }
@@ -170,19 +207,25 @@ object PenguraiCookieSesi {
 
             val domainMentah = (obj["domain"] as? String)?.trim().orEmpty()
             val urlField = (obj["url"] as? String)?.trim().orEmpty()
-            val domain = domainMentah.ifBlank { ekstrakHost(urlField) }.ifBlank { ekstrakHost(urlDefault) }
+            val domain = domainMentah.ifBlank { ekstrakHost(urlField) }.ifBlank { ".${ekstrakHost(urlDefault).ifBlank { "muse.ai" }}" }
             val path = (obj["path"] as? String)?.trim().orEmpty().ifBlank { "/" }
-            val secure = (obj["secure"] as? Boolean) ?: true
-            val httpOnly = (obj["httpOnly"] as? Boolean) ?: false
-            val hostOnly = (obj["hostOnly"] as? Boolean) ?: (!domain.startsWith(".") && domainMentah.isBlank())
-            val expRaw = obj["expirationDate"] ?: obj["expires"] ?: obj["expiry"]
-            val expDetik = (expRaw as? Number)?.toLong()?.takeIf { it > 0L }
             val sameSite = normalisasiSameSite(obj["sameSite"] as? String)
+            val secure = (obj["secure"] as? Boolean) ?: true
+            val isSesi = (obj["session"] as? Boolean) ?: false
+            val hostOnly = (obj["hostOnly"] as? Boolean) ?: false
+            val expRaw = obj["expirationDate"] ?: obj["expires"] ?: obj["expiry"]
+            val expAngka = when (expRaw) {
+                is Number -> expRaw.toLong()
+                is String -> expRaw.trim().toDoubleOrNull()?.toLong()
+                else -> null
+            }
+            val expDetik = if (isSesi) null else normalisasiDetikKedaluwarsa(expAngka)
 
-            val urlOrigin = if (urlField.startsWith("http://") || urlField.startsWith("https://")) {
+            val pathOrigin = if (nama.startsWith("__Host-")) "/" else path
+            val urlOrigin = if (urlField.startsWith("https://") || urlField.startsWith("http://")) {
                 urlField
             } else {
-                bentukUrlOrigin(domain, secure, urlDefault)
+                bentukUrlOrigin(domain, pathOrigin, urlDefault)
             }
 
             hasil.add(
@@ -193,18 +236,24 @@ object PenguraiCookieSesi {
                     domain = domain,
                     path = path,
                     aman = secure,
-                    httpOnly = httpOnly,
+                    httpOnly = (obj["httpOnly"] as? Boolean) ?: false,
                     hostOnly = hostOnly,
                     kedaluwarsaDetik = expDetik,
                     sameSite = sameSite,
+                    sesi = isSesi || expDetik == null,
                 ),
             )
         }
         return hasil
     }
 
+    private fun normalisasiDetikKedaluwarsa(nilai: Long?): Long? {
+        if (nilai == null || nilai <= 0L) return null
+        return if (nilai > 10_000_000_000L) nilai / 1000L else nilai
+    }
+
     private fun normalisasiSameSite(nilai: String?): String? {
-        return when (nilai?.trim()?.lowercase()) {
+        return when (nilai?.trim()?.lowercase(Locale.ROOT)) {
             "strict" -> "Strict"
             "lax" -> "Lax"
             "none", "no_restriction" -> "None"
@@ -212,11 +261,11 @@ object PenguraiCookieSesi {
         }
     }
 
-    private fun bentukUrlOrigin(domain: String, secure: Boolean, urlDefault: String): String {
+    private fun bentukUrlOrigin(domain: String, path: String, urlDefault: String): String {
         val host = domain.trim().trimStart('.')
         if (host.isEmpty()) return urlDefault
-        val skema = if (secure) "https" else "https"
-        return "$skema://$host"
+        val pathBersih = if (path.startsWith("/")) path else "/$path"
+        return "https://$host$pathBersih"
     }
 
     private fun ekstrakHost(url: String): String {

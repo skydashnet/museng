@@ -60,6 +60,7 @@ import id.skydash.musevault.designsystem.LocalTokenMuse
 import id.skydash.musevault.designsystem.TombolSekunderMuse
 import id.skydash.musevault.designsystem.TombolUtamaMuse
 import id.skydash.musevault.domain.model.JenisProxy
+import id.skydash.musevault.domain.model.ModeAutoApprove
 import id.skydash.musevault.domain.model.ModePeramban
 import id.skydash.musevault.ui.viewmodel.FormulirAkunUiState
 import id.skydash.musevault.ui.viewmodel.FormulirAkunViewModel
@@ -86,6 +87,7 @@ fun LayarFormulirAkun(
         saatUbahCatatan = viewModel::ubahCatatan,
         saatUbahUrlAwal = viewModel::ubahUrlAwal,
         saatPilihModePeramban = viewModel::pilihModePeramban,
+        saatPilihModeAutoApprove = viewModel::pilihModeAutoApprove,
         saatPilihJenisProxy = viewModel::pilihJenisProxy,
         saatUbahHostProxy = viewModel::ubahHostProxy,
         saatUbahPortProxy = viewModel::ubahPortProxy,
@@ -110,6 +112,7 @@ private fun KontenFormulirAkun(
     saatUbahCatatan: (String) -> Unit,
     saatUbahUrlAwal: (String) -> Unit,
     saatPilihModePeramban: (ModePeramban) -> Unit,
+    saatPilihModeAutoApprove: (ModeAutoApprove) -> Unit,
     saatPilihJenisProxy: (JenisProxy) -> Unit,
     saatUbahHostProxy: (String) -> Unit,
     saatUbahPortProxy: (String) -> Unit,
@@ -283,6 +286,37 @@ private fun KontenFormulirAkun(
                                 )
                             }
                         }
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        Text(
+                            text = "Auto-Approve Persetujuan Tugas",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = token.teksUtama,
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            ModeAutoApprove.entries.forEach { modeAa ->
+                                PilihanSegmen(
+                                    label = modeAa.label,
+                                    dipilih = state.modeAutoApprove == modeAa,
+                                    saatKlik = { saatPilihModeAutoApprove(modeAa) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = when (state.modeAutoApprove) {
+                                ModeAutoApprove.MATI -> "Persetujuan tugas dijalankan manual."
+                                ModeAutoApprove.TERFILTER -> "Klik otomatis Allow/Approve sekali pakai, kecuali pembayaran, sandi, hapus permanen, dan Always allow."
+                                ModeAutoApprove.PENUH -> "Klik otomatis semua tombol Allow/Approve sekali pakai tanpa filter bahaya (Always allow tetap manual)."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = token.teksSekunder,
+                        )
                     }
 
                     KartuPermukaan(jarakDalam = PaddingValues(16.dp)) {
