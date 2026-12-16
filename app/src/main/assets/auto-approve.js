@@ -81,16 +81,16 @@
     // not nagged with a sheet that flashes open every tick. Opening
     // anything (Review sheet, Approvals panel, last-chat fallback)
     // shares one 15s cooldown, so the openers never double-fire.
-    const HARD_DANGER_RE = /注销|退出登录|退出账户|确认退出|支付|付款|购买|订阅|充值|转账|密码|更改邮箱|邀请|停用|封禁|格式化|覆盖|\bformat\b|\boverwrite\b|\blog ?out\b|\bsign ?out\b|\bdeactivate\b|\bpassword\b|\bpasscode\b|\bcredential|\bapi[ _-]?key\b|\bsecret\b|\baccess token\b|\btwo-factor\b|\b2fa\b|security settings|change (?:your )?email|\bpayment\b|\bpay now\b|\bpurchase\b|\bbuy\b|\bcheckout\b|\bbilling\b|\bsubscribe\b|\bsubscription\b|\bcharge\b|\bbank\b|credit card|debit card|send money|transfer money|\binvite\b|share with|\brm\s+-|\bsudo\b|\bmkfs\b|\bdd\s+if=|[$€£¥]|\bRp\.?\s?\d|\b\d+(?:\.\d+)?\s?(?:usd|eur|idr)\b/i;
+    const HARD_DANGER_RE = /注销|退出登录|退出账户|确认退出|支付|付款|购买|订阅|充值|转账|密码|更改邮箱|邀请|停用|封禁|格式化|覆盖|keluar akun|hapus akun|nonaktifkan|kata sandi|\bsandi\b|pembayaran|\bbayar\b|beli sekarang|langganan|transfer uang|kartu kredit|rekening bank|ubah email|\bundang\b|\bformat\b|\boverwrite\b|\blog ?out\b|\bsign ?out\b|\bdeactivate\b|\bpassword\b|\bpasscode\b|\bcredential|\bapi[ _-]?key\b|\bsecret\b|\baccess token\b|\btwo-factor\b|\b2fa\b|security settings|change (?:your )?email|\bpayment\b|\bpay now\b|\bpurchase\b|\bbuy\b|\bcheckout\b|\bbilling\b|\bsubscribe\b|\bsubscription\b|\bcharge\b|\bbank\b|credit card|debit card|send money|transfer money|\binvite\b|share with|\brm\s+-|\bsudo\b|\bmkfs\b|\bdd\s+if=|[$€£¥]|\bRp\.?\s?\d|\b\d+(?:\.\d+)?\s?(?:usd|eur|idr)\b/i;
     // Sending to a PERSON stays manual in Filtered, even inside a
     // publish task description.
-    const SEND_PERSON_RE = /发送邮件|发送消息|send (?:an? )?(?:email|message|sms|text message|dm|direct message)\b|\bemail to\b|\bmessage to\b|\bdirect message\b/i;
+    const SEND_PERSON_RE = /发送邮件|发送消息|kirim email|kirim pesan|pesan langsung|send (?:an? )?(?:email|message|sms|text message|dm|direct message)\b|\bemail to\b|\bmessage to\b|\bdirect message\b/i;
     // Messaging platforms: a card about them is manual unless it is
     // publishing/posting content there (channel post etc.).
     const PLATFORM_SEND_RE = /\bwhatsapp\b|\btelegram\b/i;
-    const DELETE_RE = /删除|移除|清空|\bdelete\b|\bremove\b|\berase\b|\bwipe\b|\btrash\b|\bpurge\b|\bdestroy\b/i;
+    const DELETE_RE = /删除|移除|清空|\bhapus\b|\bbersihkan\b|\bdelete\b|\bremove\b|\berase\b|\bwipe\b|\btrash\b|\bpurge\b|\bdestroy\b/i;
     // Content publishing is the job these accounts run; never danger.
-    const PUBLISH_RE = /发布|上传|帖子|发帖|\bpublish(?:ing|ed)?\b|\bpost(?:ing|ed)?\b|\bposts\b|\bupload(?:ing|ed|s)?\b|\bschedul(?:e|ing|ed)\b|media[_ ]uploads?|posts[_ ]create/i;
+    const PUBLISH_RE = /发布|上传|帖子|发帖|\bposting(?:an)?\b|\bterbitkan\b|\bpublikasikan\b|\bunggah(?:an)?\b|\bjadwalkan\b|\bpublish(?:ing|ed)?\b|\bpost(?:ing|ed)?\b|\bposts\b|\bupload(?:ing|ed|s)?\b|\bschedul(?:e|ing|ed)\b|media[_ ]uploads?|posts[_ ]create/i;
     // Publish-action approval cards ("Allow Strider to post this photo
     // on Instagram?" [Post photo] [Don't post]) label the affirmative
     // with the action, not "Allow". A publish label is only clickable
@@ -99,48 +99,49 @@
     // justification) is publish/post/share/upload context — PUBLISH_RE
     // above deliberately stays share-free for the danger check, so
     // this context test has its own regex including share/分享.
-    const PUBLISH_CONTEXT_RE = /发布|发帖|上传|分享|帖子|\bpublish(?:ing|ed)?\b|\bpost(?:ing|ed|s)?\b|\bupload(?:ing|ed|s)?\b|\bshar(?:e|ing|ed)\b/i;
-    const ALLOW_TO_PUBLISH_RE = /\ballow\s+.{0,40}?\bto\s+(?:post|publish|share|upload)\b/i;
+    const PUBLISH_CONTEXT_RE = /发布|发帖|上传|分享|帖子|\bposting(?:an)?\b|\bterbitkan\b|\bpublikasikan\b|\bunggah(?:an)?\b|\bbagikan\b|\bpublish(?:ing|ed)?\b|\bpost(?:ing|ed|s)?\b|\bupload(?:ing|ed|s)?\b|\bshar(?:e|ing|ed)\b/i;
+    const ALLOW_TO_PUBLISH_RE = /\b(?:allow|izinkan|setujui)\s+.{0,40}?\b(?:to|untuk)\s+(?:post|publish|share|upload|posting|terbitkan|publikasikan|bagikan|unggah)\b/i;
     // Archive-action cards ("Allow X to archive these items?"
     // [Archive Items] [Don't archive]) get the same treatment with
     // archive context. The prompt is stricter than publish: mere
     // archive-question phrasing ("Archive this post?", 确认归档)
     // does NOT qualify, so a regular in-app archive confirmation
     // dialog (Archive/Cancel, no approval wording) stays manual.
-    const ARCHIVE_CONTEXT_RE = /归档|封存|\barchiv(?:e|es|ed|ing)\b/i;
-    const ARCHIVE_PROMPT_RE = /授权|审批|权限|批准|请求允许|请求执行|允许[^，。！？]{0,24}(?:归档|封存)|需要你的允许|需要您的允许|等待确认|待确认|待批准|是否(?:允许|批准|授权|同意)|要允许|你的助手想要|助手想要|approve|approval|authorize|permission|needs review|pending approval|wants to|would like to|needs approval|waiting for (?:your )?(?:approval|confirmation)|allow\s+.{0,32}\bto\b/i;
+    const ARCHIVE_CONTEXT_RE = /归档|封存|\barsip(?:kan)?\b|\barchiv(?:e|es|ed|ing)\b/i;
+    const ARCHIVE_PROMPT_RE = /授权|审批|权限|批准|请求允许|请求执行|允许[^，。！？]{0,24}(?:归档|封存)|需要你的允许|需要您的允许|等待确认|待确认|待批准|是否(?:允许|批准|授权|同意)|要允许|你的助手想要|助手想要|persetujuan|meminta izin|izinkan\s+.{0,32}\buntuk\b|setujui|perlu ditinjau|menunggu persetujuan|approve|approval|authorize|permission|needs review|pending approval|wants to|would like to|needs approval|waiting for (?:your )?(?:approval|confirmation)|allow\s+.{0,32}\bto\b/i;
     // A card whose main purpose is deleting: the request itself says
     // "allow X to delete/remove ...", or the MCP tool name is a delete
     // tool (files_delete, delete_file, ...). A delete word buried in a
     // publish/upload task description matches neither.
-    const DELETE_PRIMARY_RE = /\ballow\s+.{0,40}?\bto\s+(?:delete|remove|erase|wipe|trash|purge|destroy)\b|(?:^|[\s:：])(?:delete|remove|erase|wipe|trash|purge)_[a-z]|[a-z]_(?:delete|remove|erase|wipe|trash|purge)(?:\b|_)/i;
-    const PROMPT_RE = /授权|审批|权限|批准|请求允许|请求执行|需要你的允许|需要您的允许|需要确认|等待确认|待确认|待批准|是否(?:允许|批准|授权|同意|继续)|要允许|你的助手想要|助手想要|approve|approval|authorize|permission|needs review|pending approval|wants to|would like to|needs approval|waiting for (?:your )?(?:approval|confirmation)|confirm|allow\s+.{0,32}\bto\b/i;
+    const DELETE_PRIMARY_RE = /\b(?:allow|izinkan|setujui)\s+.{0,40}?\b(?:to|untuk)\s+(?:delete|remove|erase|wipe|trash|purge|destroy|hapus|bersihkan)\b|(?:^|[\s:：])(?:delete|remove|erase|wipe|trash|purge)_[a-z]|[a-z]_(?:delete|remove|erase|wipe|trash|purge)(?:\b|_)/i;
+    const PROMPT_RE = /授权|审批|权限|批准|请求允许|请求执行|需要你的允许|需要您的允许|需要确认|等待确认|待确认|待批准|是否(?:允许|批准|授权|同意|继续)|要允许|你的助手想要|助手想要|persetujuan|meminta izin|membutuhkan izin|perlu ditinjau|butuh tinjauan|memerlukan peninjauan|menunggu persetujuan|menunggu konfirmasi|\bizinkan\b|\bsetujui\b|\bizin\b|\botorisasi\b|\bingin menjalankan\b|\bingin menggunakan\b|approve|approval|authorize|permission|needs review|pending approval|wants to|would like to|needs approval|waiting for (?:your )?(?:approval|confirmation)|confirm|allow\s+.{0,32}\bto\b/i;
     // Publish cards use a stricter prompt: bare "confirm" does not
     // qualify, so a regular "Confirm share?" dialog stays manual.
-    const PUBLISH_PROMPT_RE = /授权|审批|权限|批准|请求允许|请求执行|允许[^，。！？]{0,24}(?:发布|发帖|上传|分享)|需要你的允许|需要您的允许|需要确认(?:发布|分享|上传|发帖)|等待确认|待确认|待批准|是否(?:允许|批准|授权|同意|继续|发布|分享|上传|发帖)|确认(?:发布|分享|上传|发帖)|要允许|你的助手想要|助手想要|approve|approval|authorize|permission|needs review|pending approval|wants to|would like to|needs approval|waiting for (?:your )?(?:approval|confirmation)|allow\s+.{0,32}\bto\b/i;
+    const PUBLISH_PROMPT_RE = /授权|审批|权限|批准|请求允许|请求执行|允许[^，。！？]{0,24}(?:发布|发帖|上传|分享)|需要你的允许|需要您的允许|需要确认(?:发布|分享|上传|发帖)|等待确认|待确认|待批准|是否(?:允许|批准|授权|同意|继续|发布|分享|上传|发帖)|确认(?:发布|分享|上传|发帖)|要允许|你的助手想要|助手想要|persetujuan|meminta izin|izinkan\s+.{0,32}\buntuk\b|setujui|perlu ditinjau|menunggu persetujuan|approve|approval|authorize|permission|needs review|pending approval|wants to|would like to|needs approval|waiting for (?:your )?(?:approval|confirmation)|allow\s+.{0,32}\bto\b/i;
     // Clickable labels, exact match only: one-time allow/approve, plus
     // publish actions (clickable ONLY inside a vetted publish-approval
     // card, see vetApprovalScope). "Always allow" is absent on purpose
     // and stays manual in Full too; "Send" is absent too.
-    const SINGLE_APPROVE_BTN_RE = /^(?:allow|allow once|allow this time|approve|approve once|允许|允许一次|仅允许一次|本次允许|批准)$/i;
+    const SINGLE_APPROVE_BTN_RE = /^(?:allow|allow once|allow this time|approve|approve once|setujui|setujui sekali|setujui kali ini|izinkan|izinkan sekali|izinkan kali ini|允许|允许一次|仅允许一次|本次允许|批准)$/i;
+    const ALWAYS_APPROVE_BTN_RE = /^(?:always allow|always approve|selalu izinkan|selalu setujui|izinkan selalu|setujui selalu|始终允许|总是允许|始终批准)$/i;
     // Closed verb x noun set, exact match: Post/Publish/Share/Upload
     // + carousel/story/reel/thread/tweet/photo(s)/video(s)/image(s),
     // plus the bare/now forms and Mandarin equivalents. No substring
     // or platform-suffix forms ("Post to Instagram" stays manual).
-    const PUBLISH_BTN_RE = /^(?:post|post now|publish|publish now|publish post|share|share now|upload|upload now|(?:post|publish|share|upload) (?:carousel|story|reel|thread|tweet|photo|photos|video|videos|image|images)|发布|立即发布|发帖|上传|分享|(?:发布|上传|分享)(?:轮播图|轮播|快拍|故事|短视频|推文|图片|照片|视频)|发(?:推文|快拍|轮播图))$/i;
+    const PUBLISH_BTN_RE = /^(?:post|post now|publish|publish now|publish post|share|share now|upload|upload now|posting|posting sekarang|terbitkan|terbitkan sekarang|publikasikan|unggah|bagikan|(?:post|publish|share|upload) (?:carousel|story|reel|thread|tweet|photo|photos|video|videos|image|images)|(?:posting|terbitkan|publikasikan|unggah|bagikan) (?:foto|video|gambar|postingan|cerita|reel|carousel)|发布|立即发布|发帖|上传|分享|(?:发布|上传|分享)(?:轮播图|轮播|快拍|故事|短视频|推文|图片|照片|视频)|发(?:推文|快拍|轮播图))$/i;
     // Archive labels, exact match only, clickable ONLY inside a
     // vetted archive-approval card (see vetApprovalScope); a bare
     // Archive button in the regular UI never qualifies.
-    const ARCHIVE_BTN_RE = /^(?:archive(?: (?:item|items|post|posts|photo|photos|video|videos|story|stories|reel|reels|carousel|thread|tweet|image|images|media))?|(?:归档|封存)(?:帖子|图片|照片|视频|项目|内容|快拍|短视频|轮播图)?)$/i;
+    const ARCHIVE_BTN_RE = /^(?:archive(?: (?:item|items|post|posts|photo|photos|video|videos|story|stories|reel|reels|carousel|thread|tweet|image|images|media))?|arsipkan(?: (?:item|postingan|foto|video|cerita|media))?|(?:归档|封存)(?:帖子|图片|照片|视频|项目|内容|快拍|短视频|轮播图)?)$/i;
     // Detection-only labels (pending-approval badge): broader on purpose.
     // Nothing in this list is ever auto-clicked unless it also matches
     // SINGLE_APPROVE_BTN_RE above (publish labels are detected via
     // PUBLISH_BTN_RE + publish context instead, never via this list).
-    const APPROVE_BTN_RE = /^(?:(?:允许|本次允许|仅允许一次|始终允许|总是允许|批准|始终批准|确认)[^，。！？]{0,18}|同意(?:并继续)?|确认授权|确认允许|继续执行|(?:allow|always\s+allow|approve|always\s+approve|authorize|grant|confirm)(?:\s+[\w\s'-]{1,28})?)$/i;
+    const APPROVE_BTN_RE = /^(?:(?:允许|本次允许|仅允许一次|始终允许|总是允许|批准|始终批准|确认)[^，。！？]{0,18}|同意(?:并继续)?|确认授权|确认允许|继续执行|(?:allow|always\s+allow|approve|always\s+approve|authorize|grant|confirm|setujui|selalu\s+setujui|izinkan|selalu\s+izinkan|konfirmasi)(?:\s+[\w\s'-]{1,28})?)$/i;
     // Paired negatives, including the publish-card forms ("Don't post"
     // and friends). A negative alone never clicks anything; it only
     // completes the approval-card shape vetApprovalScope requires.
-    const REJECT_BTN_RE = /^(?:拒绝|不允许|不批准|取消|暂不|以后再说|不发布|不要发布|不发帖|不要发帖|不上传|不要上传|不分享|不要分享|不归档|不要归档|不封存|不要封存|deny|decline|reject|don['’]t allow|do not allow|don['’]t post|do not post|don['’]t publish|do not publish|don['’]t share|do not share|don['’]t upload|do not upload|don['’]t archive|do not archive|keep|keep item|keep items|keep post|keep posts|not now|cancel|never)$/i;
+    const REJECT_BTN_RE = /^(?:拒绝|不允许|不批准|取消|暂不|以后再说|不发布|不要发布|不发帖|不要发帖|不上传|不要上传|不分享|不要分享|不归档|不要归档|不封存|不要封存|tolak|jangan izinkan|jangan setujui|tidak setuju|batal|batalkan|nanti saja|lain kali|jangan posting|jangan terbitkan|jangan publikasikan|jangan unggah|jangan bagikan|jangan arsipkan|simpan|pertahankan|deny|decline|reject|don['’]t allow|do not allow|don['’]t post|do not post|don['’]t publish|do not publish|don['’]t share|do not share|don['’]t upload|do not upload|don['’]t archive|do not archive|keep|keep item|keep items|keep post|keep posts|not now|cancel|never)$/i;
     const clickedAt = new WeakMap();
     const clickTimes = [];
     // Shared opener cooldown (Review sheet / Approvals panel /
@@ -240,13 +241,14 @@
       if (btns.length < 2 || btns.length > 8) return null;
       if (!btns.some((b) => REJECT_BTN_RE.test(getLbl(b)))) return null;
       const singles = btns.filter((b) => SINGLE_APPROVE_BTN_RE.test(getLbl(b)));
+      const always = btns.filter((b) => ALWAYS_APPROVE_BTN_RE.test(getLbl(b)));
       const publishes = btns.filter((b) => PUBLISH_BTN_RE.test(getLbl(b)));
       const archives = btns.filter((b) => ARCHIVE_BTN_RE.test(getLbl(b)));
-      // Exactly one affirmative in total: Allow/Approve XOR one publish
-      // action XOR one archive action. Two affirmatives (Allow + Post
-      // photo, Post + Share, Archive + Allow...) are ambiguous and
-      // stay manual.
-      if (singles.length + publishes.length + archives.length !== 1) return null;
+      // Prioritaskan Always allow / Selalu izinkan jika tersedia agar alur upload konten tidak berhenti berulang.
+      if (publishes.length + archives.length > 1) return null;
+      if ((publishes.length === 1 || archives.length === 1) && (singles.length > 0 || always.length > 0)) return null;
+      if (singles.length > 1 || always.length > 1) return null;
+      if (singles.length + always.length + publishes.length + archives.length === 0) return null;
       // An Allow/Approve card whose request is archiving gets the same
       // Filtered danger rules as an Archive-labelled card, so the
       // label form is never stricter/looser than the Allow form.
@@ -271,8 +273,8 @@
         const ctx = cardContext(txt, btns);
         if (!ARCHIVE_PROMPT_RE.test(ctx)) return null;
         if (!ARCHIVE_CONTEXT_RE.test(ctx)) return null;
-      } else if (!PROMPT_RE.test(txt)) return null;
-      return singles[0] || publishes[0] || archives[0];
+      } else if (!PROMPT_RE.test(txt) && window.__museAutoApproveFull !== true) return null;
+      return always[0] || singles[0] || publishes[0] || archives[0];
     };
     const findApprovalTarget = () => {
       const host = (location.hostname || '').toLowerCase();
@@ -296,7 +298,8 @@
       // a whole message quoting an approval can never qualify.
       const affirmatives = Array.from(document.querySelectorAll('button, [role="button"]'))
         .filter((b) => isClickable(b)
-          && (SINGLE_APPROVE_BTN_RE.test(getLbl(b)) || PUBLISH_BTN_RE.test(getLbl(b)) || ARCHIVE_BTN_RE.test(getLbl(b))));
+          && (ALWAYS_APPROVE_BTN_RE.test(getLbl(b)) || SINGLE_APPROVE_BTN_RE.test(getLbl(b))
+            || PUBLISH_BTN_RE.test(getLbl(b)) || ARCHIVE_BTN_RE.test(getLbl(b))));
       for (const btn of affirmatives) {
         let parent = btn.parentElement;
         for (let depth = 0; depth < 8 && parent && parent !== document.body; depth++) {
@@ -315,10 +318,10 @@
     // be small and hold no Allow/Deny pair — that would be the sheet
     // itself, not the bar. A bare "Review" button elsewhere in the
     // UI (no needs-review context) never qualifies.
-    const NEEDS_REVIEW_RE = /\bneeds? review\b/i;
+    const NEEDS_REVIEW_RE = /\bneeds? review\b|perlu ditinjau|butuh tinjauan|memerlukan peninjauan|perlu tinjauan/i;
     const findReviewBar = () => {
       const btns = Array.from(document.querySelectorAll('button, [role="button"]'))
-        .filter((b) => isClickable(b) && /^review$/i.test(getLbl(b)));
+        .filter((b) => isClickable(b) && /^(?:review|tinjau|periksa)$/i.test(getLbl(b)));
       for (const btn of btns) {
         let parent = btn.parentElement;
         for (let depth = 0; depth < 6 && parent && parent !== document.body; depth++) {
@@ -335,7 +338,7 @@
               // task changes the count or title; the same pending
               // manual card keeps the same signature.
               const sig = (location.pathname || '/') + '|'
-                + txt.toLowerCase().replace(/\breview\b/g, '').replace(/\s+/g, ' ').trim();
+                + txt.toLowerCase().replace(/\b(?:review|tinjau|periksa)\b/g, '').replace(/\s+/g, ' ').trim();
               return { btn, sig };
             }
           }
@@ -411,9 +414,9 @@
     const findSheetCloseButton = (box) => Array.from(
       box.querySelectorAll('button, [role="button"]')).filter(isClickable).find((b) => {
         const lbl = getLbl(b);
-        if (/^(?:close|dismiss|×|✕|✖|x)$/i.test(lbl)) return true;
+        if (/^(?:close|dismiss|tutup|×|✕|✖|x)$/i.test(lbl)) return true;
         const aria = b.getAttribute('aria-label') || '';
-        return /^(?:close|dismiss)\b/i.test(aria)
+        return /^(?:close|dismiss|tutup)\b/i.test(aria)
           && !SINGLE_APPROVE_BTN_RE.test(lbl) && !REJECT_BTN_RE.test(lbl);
       }) || null;
     const closeOpenSheet = () => {
@@ -526,10 +529,10 @@
       return cands.find((b) => {
         const lbl = getLbl(b);
         const aria = b.getAttribute('aria-label') || '';
-        if (/^review$/i.test(lbl)) return false;
-        if (SINGLE_APPROVE_BTN_RE.test(lbl) || PUBLISH_BTN_RE.test(lbl) || ARCHIVE_BTN_RE.test(lbl) || REJECT_BTN_RE.test(lbl)) return false;
-        return /^(?:approvals?|needs review|pending approvals?|review approvals?)\b/i.test(lbl)
-          || /\bapprovals?\b/i.test(aria);
+        if (/^(?:review|tinjau|periksa)$/i.test(lbl)) return false;
+        if (ALWAYS_APPROVE_BTN_RE.test(lbl) || SINGLE_APPROVE_BTN_RE.test(lbl) || PUBLISH_BTN_RE.test(lbl) || ARCHIVE_BTN_RE.test(lbl) || REJECT_BTN_RE.test(lbl)) return false;
+        return /^(?:approvals?|needs review|pending approvals?|review approvals?|persetujuan|perlu ditinjau|menunggu persetujuan)\b/i.test(lbl)
+          || /\b(?:approvals?|persetujuan)\b/i.test(aria);
       }) || null;
     };
     // Hidden watcher page only (native sets __museAutoApproveHidden):

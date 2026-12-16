@@ -39,6 +39,7 @@ class LayananPenjagaAutoApprove : Service() {
     private var jobPantau: Job? = null
     private val ikatanAktif = linkedMapOf<String, Pair<Int, ServiceConnection>>()
     private var indeksRotasi = 0
+    private var namaNotifTerakhir: List<String>? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -86,7 +87,11 @@ class LayananPenjagaAutoApprove : Service() {
                 }
                 val targetBatch = pilihBatchRotasi(kandidat, indeksRotasi)
                 sinkronkanIkatan(targetBatch)
-                perbaruiNotifikasi(targetBatch.map { it.alias })
+                val namaBatch = targetBatch.map { it.alias }
+                if (namaBatch != namaNotifTerakhir) {
+                    namaNotifTerakhir = namaBatch
+                    perbaruiNotifikasi(namaBatch)
+                }
                 wadah.penyimpanLogAutoApprove.segarkanDariDisk()
                 wadah.penyimpanResourceMuse.segarkanDariDisk()
                 putaran++
@@ -207,6 +212,7 @@ class LayananPenjagaAutoApprove : Service() {
             .setContentText(isi)
             .setSmallIcon(applicationInfo.icon)
             .setContentIntent(bukaApp)
+            .setOnlyAlertOnce(true)
             .setOngoing(true)
             .addAction(
                 Notification.Action.Builder(null, "Hentikan", hentikanIntent).build(),

@@ -790,7 +790,7 @@ private fun KartuAutoApproveLatar(
         }
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = "Memantau hingga 3 akun secara bergiliran di latar belakang (notifikasi persisten). Tombol Allow/Approve sekali klik ditekan sesuai mode akun, sedangkan Always allow tetap manual.",
+            text = "Memantau hingga 3 akun secara bergiliran di latar belakang (notifikasi persisten). Mendukung tombol Setujui, Allow, maupun Selalu izinkan / Always allow sesuai mode akun.",
             style = MaterialTheme.typography.bodyMedium,
             color = token.teksSekunder,
         )

@@ -311,8 +311,8 @@ private fun KontenFormulirAkun(
                         Text(
                             text = when (state.modeAutoApprove) {
                                 ModeAutoApprove.MATI -> "Persetujuan tugas dijalankan manual."
-                                ModeAutoApprove.TERFILTER -> "Klik otomatis Allow/Approve sekali pakai, kecuali pembayaran, sandi, hapus permanen, dan Always allow."
-                                ModeAutoApprove.PENUH -> "Klik otomatis semua tombol Allow/Approve sekali pakai tanpa filter bahaya (Always allow tetap manual)."
+                                ModeAutoApprove.TERFILTER -> "Klik otomatis Allow/Approve/Selalu izinkan untuk tugas aman dan upload konten; pembayaran, sandi, dan hapus permanen tetap manual."
+                                ModeAutoApprove.PENUH -> "Klik otomatis semua persetujuan tugas termasuk Allow, Setujui, dan Always allow / Selalu izinkan tanpa filter bahaya."
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = token.teksSekunder,

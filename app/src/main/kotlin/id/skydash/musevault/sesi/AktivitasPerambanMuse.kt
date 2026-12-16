@@ -160,6 +160,7 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
     private var idAkunAktif: String? = null
     private var jembatanProxy: JembatanProxyLokal? = null
     private var pemicuSegarkanSesi by mutableIntStateOf(0)
+    private var modeAutoApproveTerkini: ModeAutoApprove? = null
 
     private val peluncurPilihFile = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -270,7 +271,9 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                     val terpasang = withContext(Dispatchers.IO) {
                         PembantuWebViewMuse.bacaVersiCookieTerpasang(this@AktivitasPerambanMuse, id)
                     }
-                    if (akun.cookieSesiMentah.isNotBlank() && akun.cookieSesiVersi > terpasang) {
+                    val cookieBerubah = akun.cookieSesiMentah.isNotBlank() && akun.cookieSesiVersi > terpasang
+                    val modeBerubah = modeAutoApproveTerkini != null && modeAutoApproveTerkini != akun.modeAutoApprove
+                    if (cookieBerubah || modeBerubah) {
                         pemicuSegarkanSesi++
                     }
                 }
@@ -336,6 +339,7 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                     akunAktif = akun
                     modeDesktop = akun.modePeramban == ModePeramban.DESKTOP
                     modeAutoApprove = akun.modeAutoApprove
+                    modeAutoApproveTerkini = akun.modeAutoApprove
                     val semua = wadah.gudangAkunLokal.ambilSemuaAkun()
                     if (semua is Hasil.Sukses) {
                         daftarSemuaAkun = semua.data
@@ -671,6 +675,7 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                                                     val urutan = ModeAutoApprove.entries
                                                     val berikutnya = urutan[(urutan.indexOf(modeAutoApprove) + 1) % urutan.size]
                                                     modeAutoApprove = berikutnya
+                                                    modeAutoApproveTerkini = berikutnya
                                                     val akunSekarang = akunAktif
                                                     if (akunSekarang != null) {
                                                         val baru = akunSekarang.copy(modeAutoApprove = berikutnya)
