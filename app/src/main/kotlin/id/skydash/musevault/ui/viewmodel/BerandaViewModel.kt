@@ -178,6 +178,15 @@ class BerandaViewModel(
         }
     }
 
+    fun urutkanAkun(urutanId: List<String>) {
+        viewModelScope.launch {
+            when (val hasil = wadah.urutkanAkun(urutanId)) {
+                is Hasil.Sukses -> Unit
+                is Hasil.Gagal -> _efek.emit(hasil.kesalahan.pesan)
+            }
+        }
+    }
+
     class Factory(private val wadah: WadahAplikasi) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T = BerandaViewModel(wadah) as T

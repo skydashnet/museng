@@ -20,6 +20,7 @@ interface GudangAkun {
     suspend fun simpanAkun(akun: AkunMuse): Hasil<AkunMuse>
     suspend fun hapusAkun(idAkun: String): Hasil<Unit>
     suspend fun tandaiTerakhirDibuka(idAkun: String, waktuMillis: Long): Hasil<Unit>
+    suspend fun urutkanUlangAkun(urutanId: List<String>): Hasil<Unit>
     suspend fun gantiSemuaAkun(daftarBaru: List<AkunMuse>, gabungDenganYangAda: Boolean): Hasil<Int>
 }
 

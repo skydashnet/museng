@@ -34,6 +34,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import id.skydash.musevault.designsystem.LocalTokenMuse
 import id.skydash.musevault.designsystem.TombolUtamaMuse
+import id.skydash.musevault.designsystem.ingatBentukSegiDelapan
+import id.skydash.musevault.designsystem.panelManga
 
 @Composable
 fun LayarKunciPin(
@@ -70,7 +72,7 @@ fun LayarKunciPin(
             }
             Spacer(modifier = Modifier.height(16.dp))
             Text(
-                text = "Buka Muse Vault",
+                text = "Buka Muse Management",
                 style = MaterialTheme.typography.headlineSmall,
                 color = token.teksUtama,
             )
@@ -187,12 +189,18 @@ private fun TombolAngkaPin(
     saatKlik: () -> Unit,
 ) {
     val token = LocalTokenMuse.current
+    val bentukTombol = ingatBentukSegiDelapan(potong = 16.dp)
     Box(
         modifier = Modifier
             .size(72.dp)
-            .clip(CircleShape)
-            .background(token.kartuUtama)
-            .border(1.dp, token.batasHalus, CircleShape)
+            .panelManga(
+                bentuk = bentukTombol,
+                warnaLatar = token.kartuUtama,
+                warnaGaris = token.tintaPanel,
+                warnaBayangan = token.bayanganManga,
+                jarakBayangan = 3.dp,
+                tebalGaris = 1.8.dp,
+            )
             .clickable(role = Role.Button, onClick = saatKlik),
         contentAlignment = Alignment.Center,
     ) {

@@ -134,6 +134,19 @@ class GudangAkunLokal(
         )
     }
 
+    override suspend fun urutkanUlangAkun(urutanId: List<String>): Hasil<Unit> = mutexAkun.withLock {
+        runCatching {
+            val daftarSaatIni = bacaDaftarMentah()
+            val daftarBaru = urutkanDaftarAkun(daftarSaatIni, urutanId)
+            if (daftarBaru != daftarSaatIni) {
+                simpanDaftarMentah(daftarBaru)
+            }
+        }.fold(
+            onSuccess = { Hasil.Sukses(Unit) },
+            onFailure = { Hasil.Gagal(KesalahanAplikasi.Penyimpanan("Gagal menyimpan urutan akun: ${it.message}")) },
+        )
+    }
+
     override suspend fun gantiSemuaAkun(daftarBaru: List<AkunMuse>, gabungDenganYangAda: Boolean): Hasil<Int> =
         mutexAkun.withLock {
             runCatching {
@@ -273,5 +286,24 @@ class GudangAkunLokal(
     companion object {
         private const val NAMA_FILE_AKUN = "akun_muse.enc"
         private const val NAMA_FILE_PENGATURAN = "pengaturan.enc"
+
+        internal fun urutkanDaftarAkun(
+            daftarSaatIni: List<AkunMuse>,
+            urutanId: List<String>,
+        ): List<AkunMuse> {
+            if (daftarSaatIni.size <= 1 || urutanId.isEmpty()) return daftarSaatIni
+            val peta = daftarSaatIni.associateBy { it.id }
+            val urutanValid = urutanId.asSequence().filter { it in peta }.distinct().toList()
+            if (urutanValid.size <= 1) return daftarSaatIni
+            val setDipindah = urutanValid.toHashSet()
+            var kursor = 0
+            return daftarSaatIni.map { akun ->
+                if (akun.id in setDipindah && kursor < urutanValid.size) {
+                    peta.getValue(urutanValid[kursor++])
+                } else {
+                    akun
+                }
+            }
+        }
     }
 }

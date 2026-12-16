@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -59,9 +60,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.skydash.musevault.core.KonstantaMuse
 import id.skydash.musevault.designsystem.AvatarAkunMuse
+import id.skydash.musevault.core.PemformatKuotaToken
 import id.skydash.musevault.designsystem.KartuPermukaan
 import id.skydash.musevault.designsystem.LocalTokenMuse
 import id.skydash.musevault.designsystem.TombolBulatHeader
+import id.skydash.musevault.designsystem.ingatBentukJajarGenjang
+import id.skydash.musevault.designsystem.ingatBentukKoma
 import id.skydash.musevault.domain.model.AkunMuse
 import id.skydash.musevault.domain.model.AktivitasHarian
 import id.skydash.musevault.domain.model.ModeAutoApprove
@@ -360,16 +364,21 @@ private fun KartuAktivitas7Hari(
                     color = token.teksUtama,
                 )
             }
+            val bentukSesi = ingatBentukJajarGenjang(kemiringan = 7.dp)
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(token.aksenUtama.copy(alpha = 0.14f))
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .clip(bentukSesi)
+                    .background(token.aksenUtama)
+                    .border(1.6.dp, token.tintaPanel, bentukSesi)
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
             ) {
                 Text(
-                    text = "$totalSesi sesi",
-                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                    color = token.aksenTint,
+                    text = "$totalSesi SESI",
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = token.teksPadaAksen,
                 )
             }
         }
@@ -389,12 +398,14 @@ private fun KartuAktivitas7Hari(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    val bentukBar = ingatBentukKoma(potongKananAtas = 8.dp, potongKiriBawah = 8.dp, potongSudutLain = 0.dp)
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(132.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(token.kartuSekunder),
+                            .clip(bentukBar)
+                            .background(token.kartuSekunder)
+                            .border(1.6.dp, token.tintaPanel, bentukBar),
                         contentAlignment = Alignment.BottomCenter,
                     ) {
                         if (rasio > 0f) {
@@ -402,7 +413,6 @@ private fun KartuAktivitas7Hari(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .fillMaxHeight(rasio)
-                                    .clip(RoundedCornerShape(14.dp))
                                     .background(if (hariIni) token.aksenUtama else token.hijauTeks),
                             )
                         }
@@ -653,8 +663,12 @@ private fun KartuResourceVmMuse(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = res.infoKuotaEkstra.ifBlank {
-                                        if (persenEkstra != null) "$persenEkstra% terpakai" else ""
+                                    text = if (res.infoKuotaEkstra.isNotBlank()) {
+                                        PemformatKuotaToken.formatTeksIndonesia(res.infoKuotaEkstra)
+                                    } else if (persenEkstra != null) {
+                                        "$persenEkstra% terpakai"
+                                    } else {
+                                        ""
                                     },
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontWeight = FontWeight.SemiBold,

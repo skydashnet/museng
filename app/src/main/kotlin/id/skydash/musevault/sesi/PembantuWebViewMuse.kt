@@ -343,6 +343,8 @@ object PembantuWebViewMuse {
                 labelEkstra = obj.optString("labelEkstra", ""),
                 infoKuotaEkstra = obj.optString("infoEkstra", ""),
                 persenKuotaEkstra = persenEkstra,
+                totalTokenEkstra = obj.optString("totalTokenEkstra", ""),
+                sisaTokenEkstra = obj.optString("sisaTokenEkstra", ""),
                 statusAuth = obj.optString("statusAuth", ""),
                 sinkronPadaMillis = System.currentTimeMillis(),
             )
@@ -599,15 +601,41 @@ object PembantuWebViewMuse {
                         }
                     }
                     var topupVal = (typeof s.topupRowValueLabel === 'string' && s.topupRowValueLabel.trim()) || '';
-                    var topupBal = typeof s.topupBalance === 'number' ? s.topupBalance : s.topup_balance;
-                    var topupTot = typeof s.topupTotal === 'number' ? s.topupTotal : s.topup_total;
+                    var topupBal = typeof s.topupBalance === 'number'
+                        ? s.topupBalance
+                        : (typeof s.topup_balance === 'number' ? s.topup_balance : null);
+                    var topupTot = typeof s.topupTotal === 'number'
+                        ? s.topupTotal
+                        : (typeof s.topup_total === 'number' ? s.topup_total : null);
+                    var formatTokenPendek = function(n) {
+                        if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) return '';
+                        if (n >= 1000000000) {
+                            var b = n / 1000000000;
+                            return (Math.abs(b - Math.round(b)) < 0.05 ? Math.round(b) : Number(b.toFixed(1))) + ' B';
+                        }
+                        if (n >= 1000000) {
+                            var m = n / 1000000;
+                            return (Math.abs(m - Math.round(m)) < 0.05 ? Math.round(m) : Number(m.toFixed(1))) + ' Jt';
+                        }
+                        if (n >= 1000) {
+                            var k = n / 1000;
+                            return (Math.abs(k - Math.round(k)) < 0.05 ? Math.round(k) : Number(k.toFixed(1))) + ' Rb';
+                        }
+                        return String(Math.round(n));
+                    };
                     var extraLabel = '';
                     var extraValue = '';
                     var extraUsedPercent = null;
+                    var extraTotalToken = '';
+                    var extraRemainingToken = '';
                     if (topupVal || (typeof topupTot === 'number' && topupTot > 0)) {
                         extraLabel = (typeof s.topupRowLabel === 'string' && s.topupRowLabel.trim()) || 'Extra';
                         if (typeof topupTot === 'number' && topupTot > 0 && typeof topupBal === 'number') {
                             extraUsedPercent = Math.max(0, Math.min(100, Math.round(((topupTot - topupBal) / topupTot) * 100)));
+                            if (topupTot >= 1000 || /token/i.test(topupVal)) {
+                                extraTotalToken = formatTokenPendek(topupTot);
+                                extraRemainingToken = formatTokenPendek(Math.max(0, topupBal));
+                            }
                         } else if (topupVal) {
                             var mp = topupVal.match(/(\d{1,3})\s*%/);
                             if (mp) extraUsedPercent = Math.max(0, Math.min(100, parseInt(mp[1], 10)));
@@ -621,7 +649,9 @@ object PembantuWebViewMuse {
                         planUsedPercent: planUsedPercent,
                         extraLabel: extraLabel,
                         extraValue: extraValue,
-                        extraUsedPercent: extraUsedPercent
+                        extraUsedPercent: extraUsedPercent,
+                        extraTotalToken: extraTotalToken,
+                        extraRemainingToken: extraRemainingToken
                     };
                 };
 
@@ -981,6 +1011,8 @@ object PembantuWebViewMuse {
                     var nilaiKuotaPlan = '';
                     var labelEkstra = '';
                     var persenEkstra = -1;
+                    var totalTokenEkstra = '';
+                    var sisaTokenEkstra = '';
 
                     if (detail) {
                         labelPlan = detail.planLabel || '';
@@ -994,6 +1026,8 @@ object PembantuWebViewMuse {
                         if (typeof detail.extraUsedPercent === 'number' && Number.isFinite(detail.extraUsedPercent)) {
                             persenEkstra = Math.max(0, Math.min(100, Math.round(detail.extraUsedPercent)));
                         }
+                        totalTokenEkstra = detail.extraTotalToken || '';
+                        sisaTokenEkstra = detail.extraRemainingToken || '';
                     } else {
                         var teksBadan = document.body ? (document.body.innerText || '') : '';
                         var mLeft = teksBadan.match(/(\d{1,3})\s*%\s*(?:left|remaining|sisa)/i);
@@ -1034,6 +1068,8 @@ object PembantuWebViewMuse {
                         labelEkstra: labelEkstra,
                         infoEkstra: infoEkstra,
                         persenKuotaEkstra: persenEkstra,
+                        totalTokenEkstra: totalTokenEkstra,
+                        sisaTokenEkstra: sisaTokenEkstra,
                         statusAuth: authSt,
                         avatarUrl: avatarUrl
                     };

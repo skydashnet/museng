@@ -106,6 +106,8 @@ data class InfoResourceMuse(
     val labelEkstra: String = "",
     val infoKuotaEkstra: String = "",
     val persenKuotaEkstra: Int? = null,
+    val totalTokenEkstra: String = "",
+    val sisaTokenEkstra: String = "",
     val statusAuth: String = "",
     val sinkronPadaMillis: Long = 0L,
 )

@@ -34,6 +34,8 @@ private data class ResourceMuseDto(
     val labelEkstra: String = "",
     val infoKuotaEkstra: String = "",
     val persenKuotaEkstra: Int? = null,
+    val totalTokenEkstra: String = "",
+    val sisaTokenEkstra: String = "",
     val statusAuth: String = "",
     val sinkronPadaMillis: Long = 0L,
 )
@@ -103,6 +105,8 @@ class PenyimpanResourceMuse(
                     labelEkstra = info.labelEkstra.ifBlank { sebelumnya?.labelEkstra.orEmpty() },
                     infoKuotaEkstra = info.infoKuotaEkstra.ifBlank { sebelumnya?.infoKuotaEkstra.orEmpty() },
                     persenKuotaEkstra = info.persenKuotaEkstra ?: sebelumnya?.persenKuotaEkstra,
+                    totalTokenEkstra = info.totalTokenEkstra.ifBlank { sebelumnya?.totalTokenEkstra.orEmpty() },
+                    sisaTokenEkstra = info.sisaTokenEkstra.ifBlank { sebelumnya?.sisaTokenEkstra.orEmpty() },
                     statusAuth = info.statusAuth.ifBlank { sebelumnya?.statusAuth.orEmpty() },
                     sinkronPadaMillis = if (info.sinkronPadaMillis > 0L) info.sinkronPadaMillis else (sebelumnya?.sinkronPadaMillis ?: 0L),
                 )
@@ -205,6 +209,8 @@ class PenyimpanResourceMuse(
         labelEkstra = labelEkstra,
         infoKuotaEkstra = infoKuotaEkstra,
         persenKuotaEkstra = persenKuotaEkstra,
+        totalTokenEkstra = totalTokenEkstra,
+        sisaTokenEkstra = sisaTokenEkstra,
         statusAuth = statusAuth,
         sinkronPadaMillis = sinkronPadaMillis,
     )
@@ -226,6 +232,8 @@ class PenyimpanResourceMuse(
             labelEkstra = info.labelEkstra,
             infoKuotaEkstra = info.infoKuotaEkstra,
             persenKuotaEkstra = info.persenKuotaEkstra,
+            totalTokenEkstra = info.totalTokenEkstra,
+            sisaTokenEkstra = info.sisaTokenEkstra,
             statusAuth = info.statusAuth,
             sinkronPadaMillis = info.sinkronPadaMillis,
         )

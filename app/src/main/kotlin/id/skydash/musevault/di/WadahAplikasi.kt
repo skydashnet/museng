@@ -18,6 +18,7 @@ import id.skydash.musevault.domain.usecase.KelolaPengaturanUseCase
 import id.skydash.musevault.domain.usecase.KelolaSesiUseCase
 import id.skydash.musevault.domain.usecase.SimpanAkunUseCase
 import id.skydash.musevault.domain.usecase.UjiProxyUseCase
+import id.skydash.musevault.domain.usecase.UrutkanAkunUseCase
 import id.skydash.musevault.sesi.PeluncurSesiAndroid
 import id.skydash.musevault.sesi.PengelolaSinkronLatar
 
@@ -45,6 +46,7 @@ class WadahAplikasi(context: Context) {
 
     val amatiDaftarAkun = AmatiDaftarAkunUseCase(gudangAkunLokal)
     val simpanAkun = SimpanAkunUseCase(gudangAkunLokal)
+    val urutkanAkun = UrutkanAkunUseCase(gudangAkunLokal)
     val hapusAkun = HapusAkunUseCase(gudangAkunLokal, pelacakProsesSesi, penyimpanResourceMuse)
     val ujiProxy = UjiProxyUseCase(pengujiProxy)
     val kelolaSesi = KelolaSesiUseCase(gudangAkunLokal, pelacakProsesSesi, pengelolaTelemetri, penyimpanResourceMuse)

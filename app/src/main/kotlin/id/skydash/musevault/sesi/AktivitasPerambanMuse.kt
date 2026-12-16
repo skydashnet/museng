@@ -50,19 +50,30 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imeAnimationTarget
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -298,7 +309,7 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
         Process.killProcess(Process.myPid())
     }
 
-    @OptIn(ExperimentalMaterial3Api::class)
+    @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
     @Composable
     private fun LayarPerambanSesi(
         idAkun: String,
@@ -326,6 +337,17 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
         var kunciUlangRenderer by remember { mutableIntStateOf(0) }
         val petaResource by wadah.penyimpanResourceMuse.amatiSemuaResource().collectAsStateWithLifecycle(initialValue = emptyMap())
         val pathAvatarAktif = petaResource[idAkun]?.pathAvatarLokal.orEmpty()
+        val imeTerlihat = WindowInsets.isImeVisible
+
+        LaunchedEffect(imeTerlihat) {
+            if (imeTerlihat) {
+                delay(90L)
+                webViewUtama?.evaluateJavascript(
+                    "(function(){var el=document.activeElement;if(el&&el!==document.body&&typeof el.scrollIntoView==='function'){el.scrollIntoView({block:'nearest',inline:'nearest'});}})();",
+                    null,
+                )
+            }
+        }
 
         LaunchedEffect(idAkun, pemicuSegarkanSesi) {
             if (akunAktif == null) {
@@ -418,13 +440,23 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
             }
         }
 
-        Scaffold(containerColor = token.latarUtama) { paddingDalam ->
+        Scaffold(
+            containerColor = token.latarUtama,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        ) { _ ->
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-                    .padding(bottom = paddingDalam.calculateBottomPadding()),
+                    .windowInsetsPadding(
+                        WindowInsets.statusBars
+                            .union(WindowInsets.displayCutout)
+                            .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                    )
+                    .windowInsetsPadding(
+                        WindowInsets.imeAnimationTarget
+                            .union(WindowInsets.navigationBars)
+                            .only(WindowInsetsSides.Bottom),
+                    ),
             ) {
                 when {
                     statusMuatData -> {
@@ -857,7 +889,11 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                         .fillMaxSize()
                         .background(token.latarUtama)
                         .statusBarsPadding()
-                        .navigationBarsPadding(),
+                        .windowInsetsPadding(
+                            WindowInsets.imeAnimationTarget
+                                .union(WindowInsets.navigationBars)
+                                .only(WindowInsetsSides.Bottom),
+                        ),
                 ) {
                     Row(
                         modifier = Modifier

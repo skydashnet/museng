@@ -32,6 +32,7 @@ private class GudangAkunPalsu : GudangAkun {
 
     override suspend fun hapusAkun(idAkun: String): Hasil<Unit> = Hasil.Sukses(Unit)
     override suspend fun tandaiTerakhirDibuka(idAkun: String, waktuMillis: Long): Hasil<Unit> = Hasil.Sukses(Unit)
+    override suspend fun urutkanUlangAkun(urutanId: List<String>): Hasil<Unit> = Hasil.Sukses(Unit)
     override suspend fun gantiSemuaAkun(daftarBaru: List<AkunMuse>, gabungDenganYangAda: Boolean): Hasil<Int> =
         Hasil.Sukses(daftarBaru.size)
 }

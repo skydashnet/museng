@@ -129,3 +129,12 @@ class KelolaPengaturanUseCase(
 
     suspend fun nonaktifkanPin(): Hasil<Unit> = pengelolaPengaturan.hapusPin()
 }
+
+class UrutkanAkunUseCase(
+    private val gudangAkun: GudangAkun,
+) {
+    suspend operator fun invoke(urutanId: List<String>): Hasil<Unit> {
+        if (urutanId.size <= 1) return Hasil.Sukses(Unit)
+        return gudangAkun.urutkanUlangAkun(urutanId)
+    }
+}
