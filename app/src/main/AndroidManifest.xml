@@ -143,6 +143,15 @@
                 android:value="Memantau persetujuan satu kali (Auto-Approve) akun Muse di latar belakang atas permintaan pengguna." />
         </service>
 
+        <service
+            android:name=".sesi.LayananKantorForeground"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Menjalankan koordinasi diskusi dan delegasi tugas antar akun Muse secara latar belakang." />
+        </service>
+
         <service android:name=".sesi.SesiSyncSlot0Service" android:exported="false" android:process=":sesi_0" />
         <service android:name=".sesi.SesiSyncSlot1Service" android:exported="false" android:process=":sesi_1" />
         <service android:name=".sesi.SesiSyncSlot2Service" android:exported="false" android:process=":sesi_2" />

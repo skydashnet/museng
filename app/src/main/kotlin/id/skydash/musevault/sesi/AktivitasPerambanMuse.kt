@@ -1428,6 +1428,15 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                 }
             }
         }
+
+        @JavascriptInterface
+        fun hasilChatKantor(requestId: String, sukses: Boolean, teks: String, galat: String) {
+            runOnUiThread {
+                val urlSekarang = webViewUtama?.url
+                if (!PemilihMimeWeb.apakahOriginMuseDipercaya(urlSekarang)) return@runOnUiThread
+                PenjagaProsesWebView.pendengarChatKantor?.invoke(requestId, sukses, teks, galat)
+            }
+        }
     }
 
     private fun ringkasUrlAman(uri: Uri?): String {

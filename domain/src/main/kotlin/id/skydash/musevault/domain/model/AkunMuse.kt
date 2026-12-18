@@ -1,6 +1,7 @@
 package id.skydash.musevault.domain.model
 
 import id.skydash.musevault.core.KonstantaMuse
+import id.skydash.musevault.core.PeranKantor
 import id.skydash.musevault.core.WarnaPenandaAkun
 
 enum class JenisProxy(val label: String) {
@@ -52,6 +53,8 @@ data class AkunMuse(
     val urlAwal: String = KonstantaMuse.URL_BAWAAN_MUSE,
     val modePeramban: ModePeramban = ModePeramban.DESKTOP,
     val modeAutoApprove: ModeAutoApprove = ModeAutoApprove.MATI,
+    val peranKantor: PeranKantor = PeranKantor.UMUM,
+    val keahlianKantor: String = "",
     val proxy: KonfigurasiProxy = KonfigurasiProxy(),
     val cookieSesiMentah: String = "",
     val cookieSesiVersi: Long = 0L,

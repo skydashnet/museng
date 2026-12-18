@@ -1,6 +1,7 @@
 package id.skydash.musevault.data.model
 
 import id.skydash.musevault.core.KonstantaMuse
+import id.skydash.musevault.core.PeranKantor
 import id.skydash.musevault.core.WarnaPenandaAkun
 import id.skydash.musevault.domain.model.AkunMuse
 import id.skydash.musevault.domain.model.JenisProxy
@@ -30,6 +31,8 @@ data class AkunMuseDto(
     val urlAwal: String = KonstantaMuse.URL_BAWAAN_MUSE,
     val modePeramban: String = ModePeramban.DESKTOP.name,
     val modeAutoApprove: String = ModeAutoApprove.MATI.name,
+    val peranKantor: String = PeranKantor.UMUM.name,
+    val keahlianKantor: String = "",
     val proxy: ProxyDto = ProxyDto(),
     val cookieSesiMentah: String = "",
     val cookieSesiVersi: Long = 0L,
@@ -88,6 +91,8 @@ fun AkunMuseDto.toDomain(): AkunMuse = AkunMuse(
     urlAwal = KonstantaMuse.normalisasiUrlAwal(urlAwal),
     modePeramban = runCatching { ModePeramban.valueOf(modePeramban) }.getOrDefault(ModePeramban.DESKTOP),
     modeAutoApprove = runCatching { ModeAutoApprove.valueOf(modeAutoApprove) }.getOrDefault(ModeAutoApprove.MATI),
+    peranKantor = runCatching { PeranKantor.valueOf(peranKantor) }.getOrDefault(PeranKantor.UMUM),
+    keahlianKantor = keahlianKantor,
     proxy = proxy.toDomain(),
     cookieSesiMentah = cookieSesiMentah,
     cookieSesiVersi = cookieSesiVersi,
@@ -105,6 +110,8 @@ fun AkunMuse.toDto(): AkunMuseDto = AkunMuseDto(
     urlAwal = urlAwal,
     modePeramban = modePeramban.name,
     modeAutoApprove = modeAutoApprove.name,
+    peranKantor = peranKantor.name,
+    keahlianKantor = keahlianKantor,
     proxy = proxy.toDto(),
     cookieSesiMentah = cookieSesiMentah,
     cookieSesiVersi = cookieSesiVersi,

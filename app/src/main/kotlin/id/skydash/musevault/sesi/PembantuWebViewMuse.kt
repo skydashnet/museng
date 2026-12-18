@@ -43,6 +43,7 @@ object PenjagaProsesWebView {
     var idAkunTerpasang: String? = null
     var webViewVisual: WeakReference<WebView>? = null
     var jembatanProxyAktif: JembatanProxyLokal? = null
+    var pendengarChatKantor: ((requestId: String, sukses: Boolean, teks: String, galat: String) -> Unit)? = null
 }
 
 object PembantuWebViewMuse {
@@ -857,6 +858,11 @@ object PembantuWebViewMuse {
                         window.fetch = function() {
                             var args = arguments;
                             var reqUrl = typeof args[0] === 'string' ? args[0] : (args[0] && args[0].url) || '';
+                            var isChatReq = reqUrl.indexOf('/api/chat') >= 0 || reqUrl.indexOf('/api/messages') >= 0;
+                            if (isChatReq) {
+                                window.__museChatInflight = (window.__museChatInflight || 0) + 1;
+                                window.__museLastChatHttpAt = Date.now();
+                            }
                             var p = prevFetch.apply(this, args);
                             p.then(function(res) {
                                 try {
@@ -882,14 +888,20 @@ object PembantuWebViewMuse {
                                     if (res.status !== 204 && !ct.includes('event-stream') && !ct.includes('ndjson') && !ct.includes('text/x-component') && (ct.includes('json') || ct.includes('text/plain'))) {
                                         res.clone().text().then(inspectText).catch(function() {});
                                     }
-                                    if (reqUrl.indexOf('/api/chat') >= 0 || reqUrl.indexOf('/api/messages') >= 0) {
+                                    if (isChatReq) {
+                                        window.__museLastChatHttpAt = Date.now();
                                         clearTimeout(window.__musePostChatTimer);
                                         window.__musePostChatTimer = setTimeout(function() {
                                             if (typeof window.__museRefreshBackendQuota === 'function') window.__museRefreshBackendQuota(true);
                                         }, 8000);
                                     }
                                 } catch (_) {}
-                            }).catch(function() {});
+                            }).catch(function() {}).finally(function() {
+                                if (isChatReq) {
+                                    window.__museChatInflight = Math.max(0, (window.__museChatInflight || 1) - 1);
+                                    window.__museLastChatHttpAt = Date.now();
+                                }
+                            });
                             return p;
                         };
                     }
@@ -900,6 +912,7 @@ object PembantuWebViewMuse {
                             construct: function(target, args, newTarget) {
                                 var ws = Reflect.construct(target, args, newTarget);
                                 ws.addEventListener('message', function(ev) {
+                                    window.__museLastWsAt = Date.now();
                                     if (typeof ev.data === 'string') inspectText(ev.data);
                                 });
                                 return ws;
@@ -1112,6 +1125,387 @@ object PembantuWebViewMuse {
             window.__museKirimSync = bacaMeta;
             setTimeout(bacaMeta, 1400);
             setInterval(bacaMeta, 4500);
+        })();
+    """
+
+    const val SKRIP_DRIVER_CHAT_MUSE = """
+        (function() {
+            if (window.__museDriverChatTerpasang) return;
+            window.__museDriverChatTerpasang = true;
+
+            function elemenTerlihat(el) {
+                if (!el || el.disabled) return false;
+                var st = window.getComputedStyle(el);
+                if (!st || st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity || '1') < 0.05) return false;
+                var r = el.getBoundingClientRect();
+                return r.width > 16 && r.height > 12;
+            }
+
+            function cariInputChat() {
+                var kandidat = Array.from(document.querySelectorAll('textarea, [contenteditable="true"], [role="textbox"]'));
+                var terbaik = null;
+                var skorTerbaik = -1;
+                var h = window.innerHeight || 1920;
+                for (var i = 0; i < kandidat.length; i++) {
+                    var el = kandidat[i];
+                    if (!elemenTerlihat(el)) continue;
+                    var tipe = (el.getAttribute('type') || '').toLowerCase();
+                    if (tipe === 'search' || tipe === 'password') continue;
+                    var ph = (el.getAttribute('placeholder') || el.getAttribute('aria-label') || '').toLowerCase();
+                    var r = el.getBoundingClientRect();
+                    var skor = 0;
+                    if (r.bottom > h * 0.45) skor += 100;
+                    if (/pesan|message|ask|tanya|chat|prompt|type|kirim/.test(ph)) skor += 80;
+                    if (el.tagName === 'TEXTAREA') skor += 40;
+                    skor += Math.min(r.width / 20, 40);
+                    if (skor > skorTerbaik) {
+                        skorTerbaik = skor;
+                        terbaik = el;
+                    }
+                }
+                return terbaik;
+            }
+
+            function bacaNilaiInput(el) {
+                if (!el) return '';
+                if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') return (el.value || '');
+                return (el.innerText || el.textContent || '');
+            }
+
+            function isiInputReact(el, teks) {
+                el.focus();
+                if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
+                    var proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+                    var desc = Object.getOwnPropertyDescriptor(proto, 'value');
+                    if (desc && typeof desc.set === 'function') {
+                        desc.set.call(el, teks);
+                    } else {
+                        el.value = teks;
+                    }
+                    try {
+                        el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: teks }));
+                    } catch (_) {
+                        el.dispatchEvent(new Event('input', { bubbles: true }));
+                    }
+                    el.dispatchEvent(new Event('change', { bubbles: true }));
+                } else {
+                    try {
+                        var sel = window.getSelection();
+                        var range = document.createRange();
+                        range.selectNodeContents(el);
+                        sel.removeAllRanges();
+                        sel.addRange(range);
+                        document.execCommand('insertText', false, teks);
+                    } catch (_) {
+                        el.textContent = teks;
+                    }
+                    el.dispatchEvent(new Event('input', { bubbles: true }));
+                }
+            }
+
+            function cariTombolKirim(elInput) {
+                var rInput = elInput.getBoundingClientRect();
+                var wadah = elInput.closest('form') || elInput.parentElement;
+                for (var step = 0; step < 4 && wadah; step++) {
+                    var btns = Array.from(wadah.querySelectorAll('button, [role="button"]')).filter(function(b) {
+                        if (!elemenTerlihat(b)) return false;
+                        if (b.getAttribute('aria-disabled') === 'true') return false;
+                        var label = (b.getAttribute('aria-label') || b.getAttribute('title') || b.textContent || '').toLowerCase();
+                        if (/attach|lampir|upload|mic|voice|suara|record|rekam|stop|henti|cancel|batal|plus|add|menu/.test(label)) return false;
+                        return true;
+                    });
+                    var eksplicit = btns.find(function(b) {
+                        var label = (b.getAttribute('aria-label') || b.getAttribute('title') || b.textContent || '').toLowerCase();
+                        var tp = (b.getAttribute('type') || '').toLowerCase();
+                        return tp === 'submit' || /send|kirim|submit/.test(label);
+                    });
+                    if (eksplicit) return eksplicit;
+                    var kanan = btns.filter(function(b) {
+                        var rb = b.getBoundingClientRect();
+                        return rb.left >= rInput.right - 90 && rb.bottom >= rInput.top - 40 && rb.top <= rInput.bottom + 40;
+                    });
+                    if (kanan.length > 0) {
+                        kanan.sort(function(a, b) { return b.getBoundingClientRect().right - a.getBoundingClientRect().right; });
+                        return kanan[0];
+                    }
+                    wadah = wadah.parentElement;
+                }
+                return null;
+            }
+
+            function picuEnter(elInput) {
+                var evOpts = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true };
+                elInput.dispatchEvent(new KeyboardEvent('keydown', evOpts));
+                elInput.dispatchEvent(new KeyboardEvent('keypress', evOpts));
+                elInput.dispatchEvent(new KeyboardEvent('keyup', evOpts));
+            }
+
+            function cariTombolStop() {
+                var h = window.innerHeight || 1920;
+                var btns = Array.from(document.querySelectorAll('button, [role="button"]'));
+                return btns.find(function(b) {
+                    if (!elemenTerlihat(b)) return false;
+                    var r = b.getBoundingClientRect();
+                    if (r.top < h * 0.35) return false;
+                    var label = (b.getAttribute('aria-label') || b.getAttribute('title') || b.textContent || '').toLowerCase();
+                    return /\b(stop|henti|hentikan|cancel|batal|interrupt)\b/.test(label);
+                }) || null;
+            }
+
+            function kumpulkanFeedTeks(elInput) {
+                var mainEl = document.querySelector('main') || document.body;
+                var rInput = elInput ? elInput.getBoundingClientRect() : null;
+                var batasBawah = rInput ? (rInput.top - 6) : ((window.innerHeight || 1920) - 90);
+                var batasAtas = 58;
+                var spesifik = Array.from(mainEl.querySelectorAll('article, [data-message-author-role], [data-role], [class*="message"], [class*="prose"], [class*="markdown"]'));
+                var kandidat = spesifik.length > 0 ? spesifik : Array.from(mainEl.querySelectorAll('main > div > div'));
+                var hasil = [];
+                var dilihat = new Set();
+                for (var i = 0; i < kandidat.length; i++) {
+                    var el = kandidat[i];
+                    if (elInput && (el === elInput || el.contains(elInput) || elInput.contains(el))) continue;
+                    var r = el.getBoundingClientRect();
+                    if (r.height < 14 || r.width < 40) continue;
+                    if (r.bottom < batasAtas || r.top > batasBawah) continue;
+                    var parentMasuk = false;
+                    for (var j = 0; j < hasil.length; j++) {
+                        if (hasil[j].el.contains(el)) { parentMasuk = true; break; }
+                    }
+                    if (parentMasuk) continue;
+                    var txt = (el.innerText || '').trim();
+                    if (!txt || txt.length < 2) continue;
+                    if (!dilihat.has(txt)) {
+                        dilihat.add(txt);
+                        hasil.push({ el: el, text: txt, top: r.top });
+                    }
+                }
+                if (hasil.length === 0) {
+                    var raw = (mainEl.innerText || '').trim();
+                    return raw ? [{ text: raw, top: 100 }] : [];
+                }
+                hasil.sort(function(a, b) { return a.top - b.top; });
+                return hasil.map(function(x) { return { text: x.text, top: x.top }; });
+            }
+
+            function ambilTeksUtama() {
+                var mainEl = document.querySelector('main') || document.body;
+                return (mainEl ? (mainEl.innerText || '') : '').trim();
+            }
+
+            function bersihkanBalasanAsisten(kandidat, promptTeks) {
+                var clean = (kandidat || '').trim();
+                var pTrim = (promptTeks || '').trim();
+                if (!clean) return '';
+                if (clean === pTrim) return '';
+                if (pTrim && clean.indexOf(pTrim) >= 0) {
+                    var parts = clean.split(pTrim);
+                    var ekor = (parts[parts.length - 1] || '').trim();
+                    if (ekor.length >= 2) clean = ekor;
+                }
+                clean = clean.replace(/^(?:Salin|Copy|Regenerate|Ulangi|Like|Dislike|Edit)\s*$/gim, '').trim();
+                return clean;
+            }
+
+            function ekstrakPenandaPrompt(promptTeks) {
+                var baris = String(promptTeks || '').split(/\r?\n/).map(function(s) {
+                    return s.trim();
+                }).filter(function(s) { return s.length >= 10; });
+                if (baris.length === 0) {
+                    var pendek = String(promptTeks || '').trim();
+                    return pendek ? [pendek] : [];
+                }
+                var daftar = [];
+                daftar.push(baris[0].slice(0, 42));
+                if (baris.length > 1) {
+                    daftar.push(baris[baris.length - 1].slice(0, 42));
+                }
+                return daftar;
+            }
+
+            function cocokPenandaPrompt(teks, daftarPenanda) {
+                var norm = (teks || '').replace(/\s+/g, ' ').trim();
+                for (var i = 0; i < daftarPenanda.length; i++) {
+                    var p = daftarPenanda[i].replace(/\s+/g, ' ').trim();
+                    if (p.length >= 8 && norm.indexOf(p) >= 0) return true;
+                }
+                return false;
+            }
+
+            function apakahTeksOnboarding(teks) {
+                var low = (teks || '').toLowerCase();
+                return /tip \d\s*:|kamu bisa mengubah penampilanku|coba kasih aku kacamata hitam|change my appearance/.test(low);
+            }
+
+            window.__museKantorBatalToken = 0;
+
+            window.__museKantorKirimDanPantau = function(reqId, promptTeks, autoApproveAktif) {
+                var tokenSesi = ++window.__museKantorBatalToken;
+                var timerId = null;
+
+                function selesai(ok, teks, err) {
+                    if (timerId) { clearInterval(timerId); timerId = null; }
+                    if (window.MuseUnduhBridge && typeof window.MuseUnduhBridge.hasilChatKantor === 'function') {
+                        window.MuseUnduhBridge.hasilChatKantor(reqId, Boolean(ok), String(teks || ''), String(err || ''));
+                    }
+                }
+
+                var mulaiAt = Date.now();
+                var feedSigSebelumnya = '';
+                var feedStabilSejak = 0;
+
+                function tungguSiap() {
+                    if (tokenSesi !== window.__museKantorBatalToken) return;
+                    if (window.__museAuthCheck && window.__museAuthCheck.status === 'invalid') {
+                        selesai(false, '', 'Sesi akun perlu login ulang.');
+                        return;
+                    }
+                    if (document.readyState !== 'complete' && Date.now() - mulaiAt < 12000) {
+                        setTimeout(tungguSiap, 450);
+                        return;
+                    }
+                    var elInput = cariInputChat();
+                    if (!elInput) {
+                        if (Date.now() - mulaiAt > 20000) {
+                            selesai(false, '', 'Kotak input chat Muse tidak ditemukan pada halaman ini.');
+                            return;
+                        }
+                        setTimeout(tungguSiap, 500);
+                        return;
+                    }
+                    if ((window.__museChatInflight || 0) > 0 || cariTombolStop()) {
+                        if (Date.now() - mulaiAt > 30000) {
+                            selesai(false, '', 'Sesi Muse masih sibuk memproses chat sebelumnya.');
+                            return;
+                        }
+                        feedStabilSejak = 0;
+                        setTimeout(tungguSiap, 700);
+                        return;
+                    }
+
+                    // Tunggu DOM chat & /api/messages selesai hidrasi dulu supaya thread lama tidak terbaca sebagai balasan baru.
+                    var preFeed = kumpulkanFeedTeks(elInput);
+                    var sigSekarang = preFeed.length + '|' + (preFeed.length > 0 ? preFeed[preFeed.length - 1].text.slice(-80) : '');
+                    var now = Date.now();
+                    if (sigSekarang !== feedSigSebelumnya || feedStabilSejak === 0) {
+                        feedSigSebelumnya = sigSekarang;
+                        feedStabilSejak = now;
+                    }
+                    var netDiamAwal = window.__museLastChatHttpAt ? (now - window.__museLastChatHttpAt) : 99999;
+                    var wsDiamAwal = window.__museLastWsAt ? (now - window.__museLastWsAt) : 99999;
+                    if ((now - feedStabilSejak < 1800 || netDiamAwal < 1500 || wsDiamAwal < 1000) && (now - mulaiAt < 10000)) {
+                        setTimeout(tungguSiap, 450);
+                        return;
+                    }
+
+                    var preFeedTexts = preFeed.map(function(x) { return x.text; });
+                    var preFull = ambilTeksUtama();
+                    var preLen = preFull.length;
+                    var daftarPenanda = ekstrakPenandaPrompt(promptTeks);
+
+                    isiInputReact(elInput, promptTeks);
+                    setTimeout(function() {
+                        if (tokenSesi !== window.__museKantorBatalToken) return;
+                        var kirimAt = Date.now();
+                        var btn = cariTombolKirim(elInput);
+                        if (btn) btn.click(); else picuEnter(elInput);
+
+                        setTimeout(function() {
+                            if (tokenSesi !== window.__museKantorBatalToken) return;
+                            if (bacaNilaiInput(elInput).trim().length > 0 && (window.__museChatInflight || 0) === 0) {
+                                var btn2 = cariTombolKirim(elInput);
+                                if (btn2) btn2.click(); else picuEnter(elInput);
+                            }
+
+                            var teksTerakhir = '';
+                            var ubahTerakhirAt = kirimAt;
+                            var pernahAktifJaringan = false;
+
+                            timerId = setInterval(function() {
+                                if (tokenSesi !== window.__museKantorBatalToken) {
+                                    clearInterval(timerId);
+                                    return;
+                                }
+                                if (window.__museAuthCheck && window.__museAuthCheck.status === 'invalid') {
+                                    selesai(false, '', 'Sesi akun kedaluwarsa saat bekerja.');
+                                    return;
+                                }
+                                if (autoApproveAktif && typeof window.__museScanAutoApprove === 'function') {
+                                    try { window.__museScanAutoApprove(); } catch (_) {}
+                                }
+
+                                var inflight = window.__museChatInflight || 0;
+                                var stopBtn = cariTombolStop();
+                                if (inflight > 0 || stopBtn || (window.__museLastChatHttpAt || 0) > kirimAt || (window.__museLastWsAt || 0) > kirimAt) {
+                                    pernahAktifJaringan = true;
+                                }
+
+                                var nowFeed = kumpulkanFeedTeks(elInput);
+                                var idxPrompt = -1;
+                                for (var pi = 0; pi < nowFeed.length; pi++) {
+                                    var tPromptCheck = nowFeed[pi].text;
+                                    if (preFeedTexts.indexOf(tPromptCheck) < 0 && cocokPenandaPrompt(tPromptCheck, daftarPenanda)) {
+                                        idxPrompt = pi;
+                                    }
+                                }
+                                if (idxPrompt >= 0) {
+                                    pernahAktifJaringan = true;
+                                }
+
+                                var baruBlok = [];
+                                var mulaiIdx = idxPrompt >= 0 ? (idxPrompt + 1) : 0;
+                                for (var idx = mulaiIdx; idx < nowFeed.length; idx++) {
+                                    var t = nowFeed[idx].text;
+                                    if (preFeedTexts.indexOf(t) >= 0) continue;
+                                    if (cocokPenandaPrompt(t, daftarPenanda) && t.length <= promptTeks.length + 60) continue;
+                                    var b = bersihkanBalasanAsisten(t, promptTeks);
+                                    if (!b || b.length < 2) continue;
+                                    if (idxPrompt < 0 && apakahTeksOnboarding(b)) continue;
+                                    baruBlok.push(b);
+                                }
+
+                                var kandidat = '';
+                                if (baruBlok.length > 0) {
+                                    kandidat = baruBlok[baruBlok.length - 1];
+                                } else if (pernahAktifJaringan) {
+                                    var nowFull = ambilTeksUtama();
+                                    if (nowFull.length > preLen) {
+                                        var potong = nowFull.slice(Math.max(0, preLen - 24));
+                                        var bersihPotong = bersihkanBalasanAsisten(potong, promptTeks);
+                                        if (bersihPotong && !apakahTeksOnboarding(bersihPotong)) {
+                                            kandidat = bersihPotong;
+                                        }
+                                    }
+                                }
+
+                                if (kandidat && pernahAktifJaringan && kandidat !== teksTerakhir) {
+                                    teksTerakhir = kandidat;
+                                    ubahTerakhirAt = Date.now();
+                                }
+
+                                var nowPoll = Date.now();
+                                var diamMs = nowPoll - ubahTerakhirAt;
+                                var wsDiamMs = window.__museLastWsAt ? (nowPoll - window.__museLastWsAt) : 99999;
+                                var netDiamMs = window.__museLastChatHttpAt ? (nowPoll - window.__museLastChatHttpAt) : 99999;
+
+                                if (pernahAktifJaringan && teksTerakhir.length > 0 && inflight === 0 && !stopBtn && diamMs >= 2800 && netDiamMs >= 1800 && wsDiamMs >= 1200) {
+                                    selesai(true, teksTerakhir, '');
+                                    return;
+                                }
+
+                                if (nowPoll - kirimAt > 170000) {
+                                    if (pernahAktifJaringan && teksTerakhir.length > 0) {
+                                        selesai(true, teksTerakhir, '');
+                                    } else {
+                                        selesai(false, '', 'Batas waktu tunggu balasan Muse habis.');
+                                    }
+                                }
+                            }, 650);
+                        }, 420);
+                    }, 180);
+                }
+
+                tungguSiap();
+            };
         })();
     """
 }

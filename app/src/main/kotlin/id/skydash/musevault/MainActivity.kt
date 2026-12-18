@@ -41,6 +41,7 @@ import id.skydash.musevault.ui.screens.BilahNavigasiUtama
 import id.skydash.musevault.ui.screens.DialogPembaruanAplikasi
 import id.skydash.musevault.ui.screens.LayarBeranda
 import id.skydash.musevault.ui.screens.LayarFormulirAkun
+import id.skydash.musevault.ui.screens.LayarKantor
 import id.skydash.musevault.ui.screens.LayarKunciPin
 import id.skydash.musevault.ui.screens.LayarMonitor
 import id.skydash.musevault.ui.screens.LayarPengaturan
@@ -48,6 +49,7 @@ import id.skydash.musevault.ui.screens.LayarSesiRam
 import id.skydash.musevault.ui.screens.TabUtama
 import id.skydash.musevault.ui.viewmodel.BerandaViewModel
 import id.skydash.musevault.ui.viewmodel.FormulirAkunViewModel
+import id.skydash.musevault.ui.viewmodel.KantorViewModel
 import id.skydash.musevault.ui.viewmodel.MonitorViewModel
 import id.skydash.musevault.ui.viewmodel.PembaruanViewModel
 import id.skydash.musevault.ui.viewmodel.PengaturanViewModel
@@ -59,6 +61,9 @@ data object RuteBeranda
 
 @Serializable
 data object RuteMonitor
+
+@Serializable
+data object RuteKantor
 
 @Serializable
 data object RuteSesiRam
@@ -129,6 +134,7 @@ private fun AplikasiMuseVault(wadah: WadahAplikasi) {
 
             val tabAktif = when {
                 ruteSekarang.contains("RuteMonitor") -> TabUtama.MONITOR
+                ruteSekarang.contains("RuteKantor") -> TabUtama.KANTOR
                 ruteSekarang.contains("RuteSesiRam") -> TabUtama.SESI_RAM
                 ruteSekarang.contains("RutePengaturan") -> TabUtama.PENGATURAN
                 ruteSekarang.contains("RuteBeranda") -> TabUtama.BERANDA
@@ -189,6 +195,17 @@ private fun AplikasiMuseVault(wadah: WadahAplikasi) {
                             )
                         }
 
+                        composable<RuteKantor> {
+                            val vm: KantorViewModel = viewModel(factory = KantorViewModel.Factory(wadah))
+                            LayarKantor(
+                                viewModel = vm,
+                                saatTambahAkun = {
+                                    navController.navigate(RuteFormulirAkun(idAkun = null))
+                                },
+                                saatTampilkanPesan = tampilkanPesan,
+                            )
+                        }
+
                         composable<RuteSesiRam> {
                             LayarSesiRam(
                                 viewModel = monitorVm,
@@ -231,6 +248,7 @@ private fun AplikasiMuseVault(wadah: WadahAplikasi) {
                                 val target: Any = when (tab) {
                                     TabUtama.BERANDA -> RuteBeranda
                                     TabUtama.MONITOR -> RuteMonitor
+                                    TabUtama.KANTOR -> RuteKantor
                                     TabUtama.SESI_RAM -> RuteSesiRam
                                     TabUtama.PENGATURAN -> RutePengaturan
                                 }

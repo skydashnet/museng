@@ -7,6 +7,7 @@ import id.skydash.musevault.core.Hasil
 import id.skydash.musevault.core.KonstantaMuse
 import id.skydash.musevault.core.PenguraiCookieSesi
 import id.skydash.musevault.core.PenguraiUrlProxy
+import id.skydash.musevault.core.PeranKantor
 import id.skydash.musevault.core.WarnaPenandaAkun
 import id.skydash.musevault.di.WadahAplikasi
 import id.skydash.musevault.domain.model.AkunMuse
@@ -35,6 +36,8 @@ data class FormulirAkunUiState(
     val urlAwal: String = KonstantaMuse.URL_BAWAAN_MUSE,
     val modePeramban: ModePeramban = ModePeramban.DESKTOP,
     val modeAutoApprove: ModeAutoApprove = ModeAutoApprove.MATI,
+    val peranKantor: PeranKantor = PeranKantor.UMUM,
+    val keahlianKantor: String = "",
     val jenisProxy: JenisProxy = JenisProxy.TANPA_PROXY,
     val hostProxy: String = "",
     val portProxy: String = "",
@@ -80,6 +83,8 @@ class FormulirAkunViewModel(
                             urlAwal = a.urlAwal,
                             modePeramban = a.modePeramban,
                             modeAutoApprove = a.modeAutoApprove,
+                            peranKantor = a.peranKantor,
+                            keahlianKantor = a.keahlianKantor,
                             jenisProxy = a.proxy.jenis,
                             hostProxy = a.proxy.host,
                             portProxy = if (a.proxy.port > 0) a.proxy.port.toString() else "",
@@ -116,6 +121,8 @@ class FormulirAkunViewModel(
     fun ubahUrlAwal(v: String) = _uiState.update { it.copy(urlAwal = v) }
     fun pilihModePeramban(m: ModePeramban) = _uiState.update { it.copy(modePeramban = m) }
     fun pilihModeAutoApprove(m: ModeAutoApprove) = _uiState.update { it.copy(modeAutoApprove = m) }
+    fun pilihPeranKantor(p: PeranKantor) = _uiState.update { it.copy(peranKantor = p) }
+    fun ubahKeahlianKantor(v: String) = _uiState.update { it.copy(keahlianKantor = v) }
     fun pilihJenisProxy(j: JenisProxy) = _uiState.update {
         it.copy(jenisProxy = j, hasilUjiProxy = null, ujiProxySukses = null, pesanKesalahan = null)
     }
@@ -244,6 +251,8 @@ class FormulirAkunViewModel(
             urlAwal = state.urlAwal,
             modePeramban = state.modePeramban,
             modeAutoApprove = state.modeAutoApprove,
+            peranKantor = state.peranKantor,
+            keahlianKantor = state.keahlianKantor,
             cookieSesiMentah = state.cookieSesiMentah,
             proxy = KonfigurasiProxy(
                 jenis = state.jenisProxy,

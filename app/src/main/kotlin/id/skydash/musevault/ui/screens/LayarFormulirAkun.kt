@@ -54,6 +54,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import id.skydash.musevault.core.PeranKantor
 import id.skydash.musevault.core.WarnaPenandaAkun
 import id.skydash.musevault.designsystem.KartuPermukaan
 import id.skydash.musevault.designsystem.LocalTokenMuse
@@ -88,6 +89,8 @@ fun LayarFormulirAkun(
         saatUbahUrlAwal = viewModel::ubahUrlAwal,
         saatPilihModePeramban = viewModel::pilihModePeramban,
         saatPilihModeAutoApprove = viewModel::pilihModeAutoApprove,
+        saatPilihPeranKantor = viewModel::pilihPeranKantor,
+        saatUbahKeahlianKantor = viewModel::ubahKeahlianKantor,
         saatPilihJenisProxy = viewModel::pilihJenisProxy,
         saatUbahHostProxy = viewModel::ubahHostProxy,
         saatUbahPortProxy = viewModel::ubahPortProxy,
@@ -113,6 +116,8 @@ private fun KontenFormulirAkun(
     saatUbahUrlAwal: (String) -> Unit,
     saatPilihModePeramban: (ModePeramban) -> Unit,
     saatPilihModeAutoApprove: (ModeAutoApprove) -> Unit,
+    saatPilihPeranKantor: (PeranKantor) -> Unit,
+    saatUbahKeahlianKantor: (String) -> Unit,
     saatPilihJenisProxy: (JenisProxy) -> Unit,
     saatUbahHostProxy: (String) -> Unit,
     saatUbahPortProxy: (String) -> Unit,
@@ -316,6 +321,42 @@ private fun KontenFormulirAkun(
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = token.teksSekunder,
+                        )
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        Text(
+                            text = "Peran di Kantor Multi-Akun",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = token.teksUtama,
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        val daftarPeran = PeranKantor.entries
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            daftarPeran.chunked(2).forEach { baris ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    baris.forEach { peran ->
+                                        PilihanSegmen(
+                                            label = peran.label.substringBefore(" /"),
+                                            dipilih = state.peranKantor == peran,
+                                            saatKlik = { saatPilihPeranKantor(peran) },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                    if (baris.size == 1) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        InputTeksMuse(
+                            label = "Keahlian Khusus (Opsional)",
+                            nilai = state.keahlianKantor,
+                            placeholder = state.peranKantor.arahanBawaan,
+                            saatUbah = saatUbahKeahlianKantor,
                         )
                     }
 

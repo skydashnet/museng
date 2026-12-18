@@ -3,8 +3,12 @@ package id.skydash.musevault.sesi
 import android.annotation.SuppressLint
 import android.app.Service
 import android.content.Intent
-import android.os.Binder
+import android.os.Bundle
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.os.Message
+import android.os.Messenger
 import android.util.Log
 import android.view.View
 import android.webkit.CookieManager
@@ -29,6 +33,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Layanan headless per-slot (:sesi_0..:sesi_9) untuk:
@@ -38,11 +45,20 @@ import kotlinx.coroutines.withContext
 abstract class LayananSesiHeadlessMuse : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val binder = Binder()
+    private val permintaanChatAktif = ConcurrentHashMap<String, (Boolean, String, String) -> Unit>()
+    private val messenger = Messenger(
+        Handler(Looper.getMainLooper()) { msg ->
+            if (msg.what == MSG_KIRIM_CHAT_KANTOR) {
+                tanganiBundleChatKantor(msg.data)
+            }
+            true
+        },
+    )
 
     private var webViewHeadless: WebView? = null
     private var idAkunAktif: String? = null
     private var jobSinkron: Job? = null
+    private var jobChatKantor: Job? = null
     private var jobAutoApprove: Job? = null
     private var proxySiap = false
 
@@ -51,7 +67,7 @@ abstract class LayananSesiHeadlessMuse : Service() {
 
     override fun onBind(intent: Intent?): IBinder {
         intent?.let { tanganiIntent(it) }
-        return binder
+        return messenger.binder
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -87,6 +103,123 @@ abstract class LayananSesiHeadlessMuse : Service() {
         when (aksi) {
             AKSI_SINKRON_KUOTA -> jalankanSinkronKuota(idAkun)
             AKSI_JAGA_AUTO_APPROVE -> mulaiPantauAutoApprove(idAkun)
+            AKSI_KIRIM_CHAT_KANTOR -> tanganiBundleChatKantor(intent.extras)
+        }
+    }
+
+    private fun tanganiBundleChatKantor(data: Bundle?) {
+        if (data == null) return
+        val idAkun = data.getString(KUNCI_ID_AKUN).orEmpty()
+        val reqId = data.getString(KUNCI_PERMINTAAN_ID).orEmpty()
+        val prompt = data.getString(KUNCI_PROMPT_CHAT).orEmpty()
+        val pakaiProxy = data.getBoolean(KUNCI_PAKAI_PROXY, false)
+        if (idAkun.isBlank() || reqId.isBlank() || prompt.isBlank()) return
+        if (pakaiProxy) {
+            PembantuWebViewMuse.terapkanLingkunganUsSebelumWebView()
+        }
+        if (!PembantuWebViewMuse.pastikanDataDirectorySuffix(idAkun)) {
+            kirimSiaranHasilChatKantor(reqId, idAkun, false, "", "Slot proses sedang dipakai akun lain.")
+            return
+        }
+        idAkunAktif = idAkun
+        jalankanChatKantor(idAkun, reqId, prompt)
+    }
+
+    private fun jalankanChatKantor(
+        idAkun: String,
+        reqId: String,
+        prompt: String,
+    ) {
+        jobChatKantor?.cancel()
+        jobChatKantor = scope.launch {
+            val wadah = (application as MuseApplication).wadah
+            val akun = (wadah.gudangAkunLokal.ambilAkun(idAkun) as? Hasil.Sukses)?.data
+            if (akun == null) {
+                kirimSiaranHasilChatKantor(reqId, idAkun, false, "", "Akun tidak ditemukan di brankas.")
+                return@launch
+            }
+
+            PenjagaProsesWebView.pendengarChatKantor = { cbReqId, ok, teks, galat ->
+                permintaanChatAktif.remove(cbReqId)?.invoke(ok, teks, galat)
+            }
+
+            val visual = PenjagaProsesWebView.webViewVisual?.get()
+            val wv = if (visual != null) {
+                visual
+            } else {
+                val siap = siapkanWebViewHeadless(akun)
+                if (!siap || webViewHeadless == null) {
+                    kirimSiaranHasilChatKantor(reqId, idAkun, false, "", "Gagal menyiapkan WebView atau proxy akun.")
+                    return@launch
+                }
+                webViewHeadless!!
+            }
+
+            runCatching {
+                wv.onResume()
+                wv.resumeTimers()
+            }
+
+            // Tunggu halaman Muse selesai dimuat penuh sebelum menyuntikkan Driver Chat.
+            val batasMuat = System.currentTimeMillis() + 25_000L
+            while (System.currentTimeMillis() < batasMuat) {
+                val url = wv.url
+                if (PemilihMimeWeb.apakahOriginMuseDipercaya(url) && wv.progress >= 100) {
+                    delay(1_200L)
+                    break
+                }
+                delay(500L)
+            }
+
+            if (!PemilihMimeWeb.apakahOriginMuseDipercaya(wv.url)) {
+                kirimSiaranHasilChatKantor(
+                    reqId,
+                    idAkun,
+                    false,
+                    "",
+                    "Halaman Muse tidak terbuka (url: ${wv.url.orEmpty().take(64)}).",
+                )
+                return@launch
+            }
+
+            val hasilDeferred = kotlinx.coroutines.CompletableDeferred<Triple<Boolean, String, String>>()
+            permintaanChatAktif[reqId] = { ok, teks, galat ->
+                if (!hasilDeferred.isCompleted) {
+                    hasilDeferred.complete(Triple(ok, teks, galat))
+                }
+            }
+
+            val autoApprove = akun.modeAutoApprove != ModeAutoApprove.MATI
+            wv.evaluateJavascript(PembantuWebViewMuse.SKRIP_DRIVER_CHAT_MUSE, null)
+            if (autoApprove) {
+                wv.evaluateJavascript(
+                    PembantuWebViewMuse.muatSkripAutoApprove(applicationContext, akun.modeAutoApprove),
+                    null,
+                )
+            }
+            val perintahJs = """
+                (function() {
+                    if (typeof window.__museKantorKirimDanPantau === 'function') {
+                        window.__museKantorKirimDanPantau(
+                            ${JSONObject.quote(reqId)},
+                            ${JSONObject.quote(prompt)},
+                            $autoApprove
+                        );
+                    } else if (window.MuseUnduhBridge && typeof window.MuseUnduhBridge.hasilChatKantor === 'function') {
+                        window.MuseUnduhBridge.hasilChatKantor(${JSONObject.quote(reqId)}, false, '', 'Driver chat belum siap.');
+                    }
+                })();
+            """.trimIndent()
+            wv.evaluateJavascript(perintahJs, null)
+
+            val hasil = withTimeoutOrNull(BATAS_CHAT_KANTOR_MS) {
+                hasilDeferred.await()
+            } ?: run {
+                permintaanChatAktif.remove(reqId)
+                Triple(false, "", "Timeout menunggu respons Muse (190 detik).")
+            }
+
+            kirimSiaranHasilChatKantor(reqId, idAkun, hasil.first, hasil.second, hasil.third)
         }
     }
 
@@ -286,13 +419,16 @@ abstract class LayananSesiHeadlessMuse : Service() {
     }
 
     private fun hentikanJikaIdle() {
-        if (jobAutoApprove?.isActive == true) return
+        if (jobAutoApprove?.isActive == true || jobChatKantor?.isActive == true) return
         hentikanSemua(stopDiri = true)
     }
 
     private fun hentikanSemua(stopDiri: Boolean) {
         jobSinkron?.cancel()
+        jobChatKantor?.cancel()
         jobAutoApprove?.cancel()
+        permintaanChatAktif.clear()
+        PenjagaProsesWebView.pendengarChatKantor = null
         webViewHeadless?.let { wv ->
             runCatching {
                 wv.stopLoading()
@@ -318,9 +454,36 @@ abstract class LayananSesiHeadlessMuse : Service() {
         sendBroadcast(siaran)
     }
 
+    private fun kirimSiaranHasilChatKantor(
+        reqId: String,
+        idAkun: String,
+        sukses: Boolean,
+        teks: String,
+        galat: String,
+    ) {
+        val siaran = Intent(AKSI_SIARAN_HASIL_CHAT_KANTOR).apply {
+            setPackage(packageName)
+            putExtra(KUNCI_PERMINTAAN_ID, reqId)
+            putExtra(KUNCI_ID_AKUN, idAkun)
+            putExtra(KUNCI_SUKSES_CHAT, sukses)
+            putExtra(KUNCI_HASIL_CHAT, teks)
+            putExtra(KUNCI_GALAT_CHAT, galat)
+        }
+        sendBroadcast(siaran)
+    }
+
     private inner class JembatanHeadless(private val akun: AkunMuse) {
         @JavascriptInterface
         fun simpanDariBase64(namaFile: String, mimeType: String, base64Data: String) = Unit
+
+        @JavascriptInterface
+        fun hasilChatKantor(requestId: String, sukses: Boolean, teks: String, galat: String) {
+            scope.launch(Dispatchers.Main) {
+                val urlSekarang = webViewHeadless?.url
+                if (!PemilihMimeWeb.apakahOriginMuseDipercaya(urlSekarang)) return@launch
+                PenjagaProsesWebView.pendengarChatKantor?.invoke(requestId, sukses, teks, galat)
+            }
+        }
 
         @JavascriptInterface
         fun simpanDataMuse(metaJson: String, avatarDataUrl: String) {
@@ -358,11 +521,20 @@ abstract class LayananSesiHeadlessMuse : Service() {
     companion object {
         const val AKSI_SINKRON_KUOTA = "id.skydash.musevault.AKSI_SINKRON_KUOTA"
         const val AKSI_JAGA_AUTO_APPROVE = "id.skydash.musevault.AKSI_JAGA_AUTO_APPROVE"
+        const val AKSI_KIRIM_CHAT_KANTOR = "id.skydash.musevault.AKSI_KIRIM_CHAT_KANTOR"
         const val AKSI_HENTIKAN = "id.skydash.musevault.AKSI_HENTIKAN_HEADLESS"
         const val AKSI_SIARAN_HASIL_SINKRON = "id.skydash.musevault.SIARAN_HASIL_SINKRON"
+        const val AKSI_SIARAN_HASIL_CHAT_KANTOR = "id.skydash.musevault.SIARAN_HASIL_CHAT_KANTOR"
+        const val MSG_KIRIM_CHAT_KANTOR = 101
         const val KUNCI_ID_AKUN = "kunci_id_akun"
         const val KUNCI_PAKAI_PROXY = "kunci_pakai_proxy"
         const val KUNCI_HASIL_SINKRON = "kunci_hasil_sinkron"
+        const val KUNCI_PERMINTAAN_ID = "kunci_permintaan_id"
+        const val KUNCI_PROMPT_CHAT = "kunci_prompt_chat"
+        const val KUNCI_SUKSES_CHAT = "kunci_sukses_chat"
+        const val KUNCI_HASIL_CHAT = "kunci_hasil_chat"
+        const val KUNCI_GALAT_CHAT = "kunci_galat_chat"
         private const val BATAS_SINKRON_MS = 14_000L
+        private const val BATAS_CHAT_KANTOR_MS = 190_000L
     }
 }

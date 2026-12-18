@@ -3,6 +3,8 @@ package id.skydash.musevault.di
 import android.content.Context
 import id.skydash.musevault.BuildConfig
 import id.skydash.musevault.data.jaringan.PengujiProxySocket
+import id.skydash.musevault.data.kantor.PenyimpanKantor
+import id.skydash.musevault.data.kantor.PenyimpanSkillKantor
 import id.skydash.musevault.data.keamanan.PenyimpanTerenkripsi
 import id.skydash.musevault.data.pembaruan.PemeriksaPembaruanGithub
 import id.skydash.musevault.data.penyimpanan.GudangAkunLokal
@@ -20,6 +22,7 @@ import id.skydash.musevault.domain.usecase.SimpanAkunUseCase
 import id.skydash.musevault.domain.usecase.UjiProxyUseCase
 import id.skydash.musevault.domain.usecase.UrutkanAkunUseCase
 import id.skydash.musevault.sesi.PeluncurSesiAndroid
+import id.skydash.musevault.sesi.PengelolaKantor
 import id.skydash.musevault.sesi.PengelolaSinkronLatar
 
 class WadahAplikasi(context: Context) {
@@ -30,12 +33,22 @@ class WadahAplikasi(context: Context) {
     val pengelolaTelemetri = PengelolaTelemetriSistem(konteksAplikasi)
     val penyimpanResourceMuse = PenyimpanResourceMuse(konteksAplikasi)
     val penyimpanLogAutoApprove = PenyimpanLogAutoApprove(konteksAplikasi)
+    val penyimpanKantor = PenyimpanKantor(penyimpanTerenkripsi)
+    val penyimpanSkillKantor = PenyimpanSkillKantor(penyimpanTerenkripsi)
     val pengelolaSinkronLatar = PengelolaSinkronLatar(
         context = konteksAplikasi,
         gudangAkunLokal = gudangAkunLokal,
         pelacakProsesSesi = pelacakProsesSesi,
         penyimpanResourceMuse = penyimpanResourceMuse,
         penyimpanLogAutoApprove = penyimpanLogAutoApprove,
+    )
+    val pengelolaKantor = PengelolaKantor(
+        context = konteksAplikasi,
+        gudangAkunLokal = gudangAkunLokal,
+        pelacakProsesSesi = pelacakProsesSesi,
+        pengelolaSinkronLatar = pengelolaSinkronLatar,
+        penyimpanKantor = penyimpanKantor,
+        penyimpanSkillKantor = penyimpanSkillKantor,
     )
     private val pengujiProxy = PengujiProxySocket()
     private val pemeriksaPembaruan = PemeriksaPembaruanGithub(

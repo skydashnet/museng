@@ -27,12 +27,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.QueryStats
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -47,6 +49,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.skydash.musevault.designsystem.LocalTokenMuse
@@ -59,6 +62,7 @@ import id.skydash.musevault.designsystem.panelManga
 enum class TabUtama {
     BERANDA,
     MONITOR,
+    KANTOR,
     SESI_RAM,
     PENGATURAN,
 }
@@ -67,23 +71,29 @@ enum class TabUtama {
 fun BilahNavigasiUtama(
     tabAktif: TabUtama,
     saatPilihTab: (TabUtama) -> Unit,
-    saatTambahAkun: () -> Unit,
+    saatTambahAkun: () -> Unit = {},
     modifier: Modifier = Modifier,
     penangkapLatar: PenangkapLatarBlur? = null,
 ) {
     val token = LocalTokenMuse.current
     val haptik = LocalHapticFeedback.current
     val bentukKapsul = ingatBentukKoma(potongKananAtas = 14.dp, potongKiriBawah = 14.dp, potongSudutLain = 2.dp)
-    val interaksiTambah = remember { MutableInteractionSource() }
-    val tekanTambah by interaksiTambah.collectIsPressedAsState()
-    val skalaTambah by animateFloatAsState(
-        targetValue = if (tekanTambah) 0.90f else 1f,
+    val interaksiKantor = remember { MutableInteractionSource() }
+    val tekanKantor by interaksiKantor.collectIsPressedAsState()
+    val kantorAktif = tabAktif == TabUtama.KANTOR
+    val skalaKantor by animateFloatAsState(
+        targetValue = when {
+            tekanKantor -> 0.90f
+            kantorAktif -> 1.08f
+            else -> 1f
+        },
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-        label = "skalaTambahNav",
+        label = "skalaKantorNav",
     )
     val indeksSlotAktif = when (tabAktif) {
         TabUtama.BERANDA -> 0
         TabUtama.MONITOR -> 1
+        TabUtama.KANTOR -> 2
         TabUtama.SESI_RAM -> 3
         TabUtama.PENGATURAN -> 4
     }
@@ -119,16 +129,18 @@ fun BilahNavigasiUtama(
             )
             val bentukLensa = ingatBentukJajarGenjang(kemiringan = 8.dp)
 
-            // Kotak tinta miring aktif yang meluncur di belakang ikon tab.
-            Box(
-                modifier = Modifier
-                    .offset(x = offsetLensa)
-                    .width(lebarSlot)
-                    .fillMaxHeight()
-                    .padding(horizontal = 3.dp, vertical = 2.dp)
-                    .clip(bentukLensa)
-                    .background(token.tintaPanel),
-            )
+            // Kotak tinta miring aktif yang meluncur di belakang ikon tab samping.
+            if (!kantorAktif) {
+                Box(
+                    modifier = Modifier
+                        .offset(x = offsetLensa)
+                        .width(lebarSlot)
+                        .fillMaxHeight()
+                        .padding(horizontal = 3.dp, vertical = 2.dp)
+                        .clip(bentukLensa)
+                        .background(token.tintaPanel),
+                )
+            }
 
             Row(
                 modifier = Modifier.fillMaxSize(),
@@ -155,44 +167,62 @@ fun BilahNavigasiUtama(
                     modifier = Modifier.weight(1f),
                     contentAlignment = Alignment.Center,
                 ) {
-                    val bentukTambah = ingatBentukSegiDelapan(potong = 11.dp)
+                    val bentukKantor = ingatBentukSegiDelapan(potong = 11.dp)
                     Box(
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(50.dp)
                             .graphicsLayer {
-                                scaleX = skalaTambah
-                                scaleY = skalaTambah
-                                rotationZ = -6f
+                                scaleX = skalaKantor
+                                scaleY = skalaKantor
+                                rotationZ = if (kantorAktif) 0f else -5f
                             }
                             .drawWithCache {
                                 val jarakPx = 3.dp.toPx()
-                                val outline = bentukTambah.createOutline(size, layoutDirection, this)
+                                val outline = bentukKantor.createOutline(size, layoutDirection, this)
                                 onDrawBehind {
                                     translate(left = jarakPx, top = jarakPx) {
                                         drawOutline(outline = outline, color = token.bayanganManga)
                                     }
                                 }
                             }
-                            .clip(bentukTambah)
-                            .background(token.aksenUtama)
-                            .border(2.dp, token.tintaPanel, bentukTambah)
+                            .clip(bentukKantor)
+                            .background(if (kantorAktif) token.aksenUtama else token.kartuSekunder)
+                            .border(
+                                width = if (kantorAktif) 2.4.dp else 1.8.dp,
+                                color = token.tintaPanel,
+                                shape = bentukKantor,
+                            )
                             .clickable(
-                                interactionSource = interaksiTambah,
+                                interactionSource = interaksiKantor,
                                 indication = null,
                             ) {
                                 haptik.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                saatTambahAkun()
+                                saatPilihTab(TabUtama.KANTOR)
                             },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = "Tambah akun Muse baru",
-                            tint = token.teksPadaAksen,
-                            modifier = Modifier
-                                .size(25.dp)
-                                .graphicsLayer { rotationZ = 6f },
-                        )
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier.graphicsLayer { rotationZ = if (kantorAktif) 0f else 5f },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Groups,
+                                contentDescription = "Kantor Multi-Akun",
+                                tint = if (kantorAktif) token.teksPadaAksen else token.teksUtama,
+                                modifier = Modifier.size(21.dp),
+                            )
+                            Text(
+                                text = "オフィス",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 8.sp,
+                                    fontWeight = FontWeight.Black,
+                                    letterSpacing = 0.2.sp,
+                                ),
+                                color = if (kantorAktif) token.teksPadaAksen else token.teksSekunder,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
 

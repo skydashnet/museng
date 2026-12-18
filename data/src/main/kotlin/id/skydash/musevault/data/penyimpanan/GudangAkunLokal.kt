@@ -45,8 +45,8 @@ class GudangAkunLokal(
 
     init {
         scope.launch {
-            muatAkunDariDisk()
-            muatPengaturanDariDisk()
+            mutexAkun.withLock { muatAkunDariDisk() }
+            mutexPengaturan.withLock { muatPengaturanDariDisk() }
         }
     }
 
@@ -56,8 +56,9 @@ class GudangAkunLokal(
 
     override suspend fun ambilSemuaAkun(): Hasil<List<AkunMuse>> = mutexAkun.withLock {
         runCatching {
-            muatAkunDariDisk()
-            _daftarAkun.value
+            val daftar = bacaDaftarMentah()
+            _daftarAkun.value = daftar
+            daftar
         }.fold(
             onSuccess = { Hasil.Sukses(it) },
             onFailure = { Hasil.Gagal(KesalahanAplikasi.Penyimpanan("Gagal membaca brankas akun: ${it.message}")) },
