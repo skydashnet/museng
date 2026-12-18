@@ -1,5 +1,7 @@
 package id.skydash.musevault.sesi
 
+import android.app.ActivityManager
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -12,6 +14,7 @@ import android.content.ServiceConnection
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import id.skydash.musevault.MainActivity
 import id.skydash.musevault.MuseApplication
 import id.skydash.musevault.core.Hasil
@@ -30,8 +33,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Foreground service koordinator untuk menjaga Auto-Approve berjalan di latar belakang
- * meskipun pengguna beralih ke aplikasi lain. Setiap akun dipantau pada slot proses :sesi_N masing-masing.
+ * Foreground service koordinator di proses terisolasi (:penjaga) untuk menjaga Auto-Approve tetap berjalan
+ * meskipun UI utama ditutup atau dihapus dari recent apps. Setiap akun dipantau pada slot :sesi_N masing-masing.
  */
 class LayananPenjagaAutoApprove : Service() {
 
@@ -40,33 +43,60 @@ class LayananPenjagaAutoApprove : Service() {
     private val ikatanAktif = linkedMapOf<String, Pair<Int, ServiceConnection>>()
     private var indeksRotasi = 0
     private var namaNotifTerakhir: List<String>? = null
+    private var sudahForeground = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         buatKanalNotifikasi()
+        pastikanForegroundAktif(emptyList())
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        pastikanForegroundAktif(namaNotifTerakhir.orEmpty())
+
         if (intent?.action == AKSI_HENTIKAN) {
             matikanLayanan()
             return START_NOT_STICKY
         }
 
         val wadah = (application as MuseApplication).wadah
+        if (intent == null && !wadah.penyimpanLogAutoApprove.apakahLatarAktif()) {
+            matikanLayanan()
+            return START_NOT_STICKY
+        }
+
+        batalkanBangunUlang(this)
         wadah.penyimpanLogAutoApprove.aturLatarAktif(true)
         _sedangAktif.value = true
-
-        val notifAwal = buatNotifikasi(emptyList())
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(ID_NOTIFIKASI, notifAwal, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        } else {
-            startForeground(ID_NOTIFIKASI, notifAwal)
-        }
+        kirimSiaranStatus(this, true)
 
         mulaiLoopPantau()
         return START_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        val flagAktif = runCatching {
+            (application as MuseApplication).wadah.penyimpanLogAutoApprove.apakahLatarAktif()
+        }.getOrDefault(false)
+        if (flagAktif) {
+            jadwalkanBangunUlang(applicationContext)
+        }
+    }
+
+    private fun pastikanForegroundAktif(daftarNama: List<String>) {
+        if (sudahForeground) return
+        val notifAwal = buatNotifikasi(daftarNama)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(ID_NOTIFIKASI, notifAwal, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else {
+                startForeground(ID_NOTIFIKASI, notifAwal)
+            }
+            sudahForeground = true
+        }
     }
 
     private fun mulaiLoopPantau() {
@@ -115,6 +145,7 @@ class LayananPenjagaAutoApprove : Service() {
         val wadah = (application as MuseApplication).wadah
         val idDiinginkan = target.map { it.id }.toSet()
         _idAkunDipantau = idDiinginkan
+        wadah.penyimpanLogAutoApprove.simpanDaftarAkunDipantau(idDiinginkan)
 
         val dihapus = ikatanAktif.keys.filter { it !in idDiinginkan }
         for (id in dihapus) {
@@ -141,8 +172,9 @@ class LayananPenjagaAutoApprove : Service() {
                 putExtra(LayananSesiHeadlessMuse.KUNCI_ID_AKUN, akun.id)
                 putExtra(LayananSesiHeadlessMuse.KUNCI_PAKAI_PROXY, akun.proxy.aktif)
             }
+            val flagIkat = Context.BIND_AUTO_CREATE or Context.BIND_IMPORTANT
             val terikat = runCatching {
-                bindService(intent, conn, Context.BIND_AUTO_CREATE)
+                bindService(intent, conn, flagIkat)
             }.getOrDefault(false)
             if (terikat) {
                 ikatanAktif[akun.id] = slot to conn
@@ -151,15 +183,18 @@ class LayananPenjagaAutoApprove : Service() {
     }
 
     private fun matikanLayanan() {
+        batalkanBangunUlang(this)
         val wadah = (application as MuseApplication).wadah
         wadah.penyimpanLogAutoApprove.aturLatarAktif(false)
         _sedangAktif.value = false
         _idAkunDipantau = emptySet()
+        kirimSiaranStatus(this, false)
         jobPantau?.cancel()
         for ((_, conn) in ikatanAktif.values) {
             runCatching { unbindService(conn) }
         }
         ikatanAktif.clear()
+        sudahForeground = false
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -221,23 +256,33 @@ class LayananPenjagaAutoApprove : Service() {
     }
 
     override fun onDestroy() {
+        val masihHarusAktif = runCatching {
+            (application as MuseApplication).wadah.penyimpanLogAutoApprove.apakahLatarAktif()
+        }.getOrDefault(false)
         _sedangAktif.value = false
         _idAkunDipantau = emptySet()
+        sudahForeground = false
         jobPantau?.cancel()
         for ((_, conn) in ikatanAktif.values) {
             runCatching { unbindService(conn) }
         }
         ikatanAktif.clear()
         scope.cancel()
+        if (masihHarusAktif) {
+            jadwalkanBangunUlang(applicationContext)
+        }
         super.onDestroy()
     }
 
     companion object {
         const val AKSI_MULAI = "id.skydash.musevault.AA_MULAI"
         const val AKSI_HENTIKAN = "id.skydash.musevault.AA_HENTIKAN"
+        const val AKSI_STATUS_BERUBAH = "id.skydash.musevault.AA_STATUS_BERUBAH"
+        const val KUNCI_STATUS_AKTIF = "kunci_status_aa_aktif"
         const val MAKS_AKUN_LATAR = 3
         private const val ID_KANAL = "musevault_auto_approve"
         private const val ID_NOTIFIKASI = 4721
+        private const val KODE_ALARM_BANGUN = 4729
 
         private val _sedangAktif = MutableStateFlow(false)
         val sedangAktif: StateFlow<Boolean> = _sedangAktif.asStateFlow()
@@ -246,6 +291,12 @@ class LayananPenjagaAutoApprove : Service() {
         private var _idAkunDipantau: Set<String> = emptySet()
 
         fun sedangBerjalanUntuk(idAkun: String): Boolean = idAkun in _idAkunDipantau
+
+        fun apakahSedangBerjalan(context: Context): Boolean {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return false
+            val targetProses = "${context.packageName}:penjaga"
+            return am.runningAppProcesses.orEmpty().any { it.processName == targetProses }
+        }
 
         fun mulai(context: Context) {
             val intent = Intent(context, LayananPenjagaAutoApprove::class.java).setAction(AKSI_MULAI)
@@ -257,11 +308,50 @@ class LayananPenjagaAutoApprove : Service() {
         }
 
         fun hentikan(context: Context) {
+            batalkanBangunUlang(context)
             val intent = Intent(context, LayananPenjagaAutoApprove::class.java).setAction(AKSI_HENTIKAN)
             runCatching {
                 context.startService(intent)
             }.onFailure {
-                context.stopService(Intent(context, LayananPenjagaAutoApprove::class.java))
+                runCatching {
+                    context.stopService(Intent(context, LayananPenjagaAutoApprove::class.java))
+                }
+            }
+        }
+
+        private fun kirimSiaranStatus(context: Context, aktif: Boolean) {
+            val siaran = Intent(AKSI_STATUS_BERUBAH).apply {
+                setPackage(context.packageName)
+                putExtra(KUNCI_STATUS_AKTIF, aktif)
+            }
+            runCatching { context.sendBroadcast(siaran) }
+        }
+
+        private fun buatPendingIntentBangun(context: Context): PendingIntent {
+            val intent = Intent(context, PenjagaAutoApproveReceiver::class.java).apply {
+                action = PenjagaAutoApproveReceiver.AKSI_BANGUNKAN_AUTO_APPROVE
+            }
+            return PendingIntent.getBroadcast(
+                context,
+                KODE_ALARM_BANGUN,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
+
+        private fun jadwalkanBangunUlang(context: Context) {
+            val alarm = context.getSystemService(AlarmManager::class.java) ?: return
+            val triggerAt = SystemClock.elapsedRealtime() + 800L
+            val pending = buatPendingIntentBangun(context)
+            runCatching {
+                alarm.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pending)
+            }
+        }
+
+        private fun batalkanBangunUlang(context: Context) {
+            val alarm = context.getSystemService(AlarmManager::class.java) ?: return
+            runCatching {
+                alarm.cancel(buatPendingIntentBangun(context))
             }
         }
     }

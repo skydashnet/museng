@@ -25,9 +25,13 @@ class LayananKantorForeground : Service() {
     override fun onCreate() {
         super.onCreate()
         buatKanalNotifikasi()
+        mulaiForegroundAman("Menyiapkan ruang rapat Kantor Muse...")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val teksDariIntent = intent?.getStringExtra(KUNCI_TEKS_STATUS).orEmpty()
+        mulaiForegroundAman(teksDariIntent.ifBlank { "Menjalankan koordinasi tim Muse..." })
+
         when (intent?.action) {
             AKSI_HENTIKAN_KANTOR -> {
                 val wadah = (application as MuseApplication).wadah
@@ -38,22 +42,22 @@ class LayananKantorForeground : Service() {
             }
 
             AKSI_PERBARUI_STATUS -> {
-                val statusTeks = intent.getStringExtra(KUNCI_TEKS_STATUS).orEmpty()
-                    .ifBlank { "Menjalankan koordinasi tim Muse..." }
-                perbaruiNotifikasi(statusTeks)
+                perbaruiNotifikasi(teksDariIntent.ifBlank { "Menjalankan koordinasi tim Muse..." })
                 return START_NOT_STICKY
             }
         }
-
-        val teksAwal = intent?.getStringExtra(KUNCI_TEKS_STATUS).orEmpty()
-            .ifBlank { "Menyiapkan ruang rapat Kantor Muse..." }
-        val notif = buatNotifikasi(teksAwal)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(ID_NOTIFIKASI, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        } else {
-            startForeground(ID_NOTIFIKASI, notif)
-        }
         return START_NOT_STICKY
+    }
+
+    private fun mulaiForegroundAman(teksStatus: String) {
+        val notif = buatNotifikasi(teksStatus)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(ID_NOTIFIKASI, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else {
+                startForeground(ID_NOTIFIKASI, notif)
+            }
+        }
     }
 
     private fun buatKanalNotifikasi() {

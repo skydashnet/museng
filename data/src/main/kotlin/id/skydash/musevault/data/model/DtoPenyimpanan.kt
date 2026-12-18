@@ -52,6 +52,7 @@ data class PengaturanDto(
     val modeTema: String = ModeTema.SISTEM.name,
     val pinHash: String? = null,
     val pinSalt: String? = null,
+    val namaPemberiMisi: String = "Boss",
 )
 
 @Serializable
@@ -123,4 +124,5 @@ fun AkunMuse.toDto(): AkunMuseDto = AkunMuseDto(
 fun PengaturanDto.toDomain(): PengaturanAplikasi = PengaturanAplikasi(
     modeTema = runCatching { ModeTema.valueOf(modeTema) }.getOrDefault(ModeTema.SISTEM),
     pinAktif = !pinHash.isNullOrBlank() && !pinSalt.isNullOrBlank(),
+    namaPemberiMisi = namaPemberiMisi.trim().ifBlank { "Boss" },
 )

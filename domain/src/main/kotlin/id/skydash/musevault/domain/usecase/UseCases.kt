@@ -118,6 +118,14 @@ class KelolaPengaturanUseCase(
 
     suspend fun ubahTema(modeTema: ModeTema): Hasil<Unit> = pengelolaPengaturan.ubahModeTema(modeTema)
 
+    suspend fun ubahNamaPemberiMisi(nama: String): Hasil<Unit> {
+        val bersih = nama.trim().replace(Regex("\\s+"), " ").take(32)
+        if (bersih.isBlank()) {
+            return Hasil.Gagal(KesalahanAplikasi.Validasi("Nama Boss / pemberi misi tidak boleh kosong."))
+        }
+        return pengelolaPengaturan.ubahNamaPemberiMisi(bersih)
+    }
+
     suspend fun aturPin(pin: String): Hasil<Unit> {
         if (!pin.matches(Regex("^\\d{4,6}$"))) {
             return Hasil.Gagal(KesalahanAplikasi.Validasi("PIN harus terdiri dari 4 sampai 6 digit angka."))

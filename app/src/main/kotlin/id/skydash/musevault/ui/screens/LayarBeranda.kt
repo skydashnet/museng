@@ -660,7 +660,6 @@ private fun KartuDekFokus(
     modifier: Modifier = Modifier,
 ) {
     val token = LocalTokenMuse.current
-    val kodeMonogram = remember(akun.alias, indeksUrutan) { buatMonogramPendek(akun.alias, indeksUrutan) }
     val bentuk = ingatBentukKoma(potongKananAtas = 22.dp, potongKiriBawah = 18.dp, potongSudutLain = 2.dp)
     var menuTerbuka by remember { mutableStateOf(false) }
 
@@ -757,39 +756,17 @@ private fun KartuDekFokus(
     ) {
         Text(
             text = "ドン!!",
-            style = MaterialTheme.typography.titleMedium.copy(
-                fontSize = 20.sp,
+            style = MaterialTheme.typography.headlineMedium.copy(
+                fontSize = 34.sp,
                 fontWeight = FontWeight.Black,
-                letterSpacing = 1.sp,
+                letterSpacing = 2.sp,
             ),
-            color = Color.White.copy(alpha = 0.24f),
+            color = Color.White.copy(alpha = 0.28f),
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(top = 56.dp, end = 64.dp)
+                .padding(top = 44.dp, end = 22.dp)
                 .graphicsLayer { rotationZ = -9f },
         )
-
-        val bentukHanko = ingatBentukKoma(potongKananAtas = 6.dp, potongKiriBawah = 6.dp, potongSudutLain = 1.dp)
-        Box(
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = 22.dp, bottom = 36.dp)
-                .graphicsLayer { rotationZ = -7f }
-                .clip(bentukHanko)
-                .background(token.aksenUtama.copy(alpha = 0.88f))
-                .border(1.8.dp, Color(0xFFFFFCF4), bentukHanko)
-                .padding(horizontal = 10.dp, vertical = 5.dp),
-        ) {
-            Text(
-                text = kodeMonogram,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 0.5.sp,
-                ),
-                color = Color(0xFFFFFCF4),
-            )
-        }
 
         Column(
             modifier = Modifier.fillMaxSize(),

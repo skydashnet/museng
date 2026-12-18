@@ -176,6 +176,40 @@ fun LayarPengaturan(
                 }
 
                 KartuPermukaan(jarakDalam = PaddingValues(16.dp)) {
+                    var inputNamaBoss by remember(state.pengaturan.namaPemberiMisi) {
+                        mutableStateOf(state.pengaturan.namaPemberiMisi)
+                    }
+                    Text(
+                        text = "Nama Boss Kantor",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = token.teksUtama,
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Nama pemberi misi yang tampil di header chat rapat dan instruksi Kantor.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = token.teksSekunder,
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = inputNamaBoss,
+                        onValueChange = { if (it.length <= 32) inputNamaBoss = it },
+                        singleLine = true,
+                        label = { Text("Nama Boss / Pemberi Misi") },
+                        placeholder = { Text("Misal: Boss") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    TombolUtamaMuse(
+                        teks = "Simpan Nama Boss",
+                        aktif = inputNamaBoss.isNotBlank() &&
+                            inputNamaBoss.trim() != state.pengaturan.namaPemberiMisi,
+                        saatKlik = { viewModel.ubahNamaPemberiMisi(inputNamaBoss) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                KartuPermukaan(jarakDalam = PaddingValues(16.dp)) {
                     Text(
                         text = "Keamanan Brankas",
                         style = MaterialTheme.typography.titleMedium,

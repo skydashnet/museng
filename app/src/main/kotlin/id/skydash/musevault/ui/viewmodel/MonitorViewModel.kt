@@ -52,11 +52,12 @@ class MonitorViewModel(
         wadah.pengelolaTelemetri.amatiRiwayat7Hari(),
         combine(
             wadah.penyimpanLogAutoApprove.amatiLog(),
+            wadah.penyimpanLogAutoApprove.amatiStatusLatar(),
             LayananPenjagaAutoApprove.sedangAktif,
             wadah.pengelolaSinkronLatar.sedangSinkronSemua,
             combine(telemetri, sedangMengukur) { dataTelemetri, mengukur -> dataTelemetri to mengukur },
-        ) { logAa, latarAktif, sinkronKuota, (dataTelemetri, mengukur) ->
-            MonitorExtra(logAa, latarAktif, sinkronKuota, dataTelemetri, mengukur)
+        ) { logAa, flagLatar, layananAktif, sinkronKuota, (dataTelemetri, mengukur) ->
+            MonitorExtra(logAa, flagLatar || layananAktif, sinkronKuota, dataTelemetri, mengukur)
         },
     ) { daftarAkun, sesiAktif, petaResource, riwayat, extra ->
         MonitorUiState(
@@ -131,11 +132,12 @@ class MonitorViewModel(
 
     fun alihAutoApproveLatar(context: Context) {
         viewModelScope.launch {
-            val aktifSekarang = LayananPenjagaAutoApprove.sedangAktif.value ||
-                wadah.penyimpanLogAutoApprove.apakahLatarAktif()
+            val aktifSekarang = wadah.penyimpanLogAutoApprove.apakahLatarAktif() ||
+                LayananPenjagaAutoApprove.apakahSedangBerjalan(context) ||
+                LayananPenjagaAutoApprove.sedangAktif.value
             if (aktifSekarang) {
-                LayananPenjagaAutoApprove.hentikan(context)
                 wadah.penyimpanLogAutoApprove.aturLatarAktif(false)
+                LayananPenjagaAutoApprove.hentikan(context)
                 _efek.emit("Auto-Approve latar belakang dihentikan.")
                 return@launch
             }
@@ -145,6 +147,7 @@ class MonitorViewModel(
                 _efek.emit("Aktifkan Auto-Approve (Terfilter/Penuh) pada minimal satu akun dulu.")
                 return@launch
             }
+            wadah.penyimpanLogAutoApprove.aturLatarAktif(true)
             LayananPenjagaAutoApprove.mulai(context)
             _efek.emit("Auto-Approve latar belakang dimulai untuk ${kandidat.size} akun.")
         }

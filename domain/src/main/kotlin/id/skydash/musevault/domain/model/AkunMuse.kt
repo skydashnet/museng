@@ -124,4 +124,5 @@ data class HasilUjiProxy(
 data class PengaturanAplikasi(
     val modeTema: ModeTema = ModeTema.SISTEM,
     val pinAktif: Boolean = false,
+    val namaPemberiMisi: String = "Boss",
 )

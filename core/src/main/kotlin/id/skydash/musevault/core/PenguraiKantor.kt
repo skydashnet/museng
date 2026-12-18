@@ -193,7 +193,8 @@ object PenguraiKantor {
         daftarSkill: List<SkillKantorRingkas> = emptyList(),
         rekanTim: List<PesertaKantorInfo> = emptyList(),
     ): String = buildString {
-        appendLine("[KANTOR MUSE - RAPAT TIM RONDE $ronde/$totalRonde]")
+        val labelRonde = if (totalRonde <= 0) "RONDE $ronde (BERKELANJUTAN)" else "RONDE $ronde/$totalRonde"
+        appendLine("[KANTOR MUSE - RAPAT TIM $labelRonde]")
         appendLine("Kamu berperan sebagai ${pesertaSekarang.alias} (${pesertaSekarang.peran.label}).")
         appendLine("Tanggung jawab peranmu: ${pesertaSekarang.keahlian.trim().ifBlank { pesertaSekarang.peran.arahanBawaan }}")
         val rekanLain = rekanTim.filter { it.idAkun != pesertaSekarang.idAkun }

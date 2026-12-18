@@ -120,7 +120,8 @@ class KantorViewModel(
     }
 
     fun ubahJumlahRonde(ronde: Int) {
-        draft.update { it.copy(jumlahRonde = ronde.coerceIn(1, 3)) }
+        val nilai = if (ronde <= 0) 0 else ronde.coerceIn(1, 3)
+        draft.update { it.copy(jumlahRonde = nilai) }
     }
 
     fun ubahMaksKonkuren(maks: Int) {

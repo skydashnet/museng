@@ -6,6 +6,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
@@ -137,7 +138,9 @@
         <service
             android:name=".sesi.LayananPenjagaAutoApprove"
             android:exported="false"
-            android:foregroundServiceType="specialUse">
+            android:foregroundServiceType="specialUse"
+            android:process=":penjaga"
+            android:stopWithTask="false">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Memantau persetujuan satu kali (Auto-Approve) akun Muse di latar belakang atas permintaan pengguna." />
@@ -146,22 +149,32 @@
         <service
             android:name=".sesi.LayananKantorForeground"
             android:exported="false"
-            android:foregroundServiceType="specialUse">
+            android:foregroundServiceType="specialUse"
+            android:stopWithTask="false">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Menjalankan koordinasi diskusi dan delegasi tugas antar akun Muse secara latar belakang." />
         </service>
 
-        <service android:name=".sesi.SesiSyncSlot0Service" android:exported="false" android:process=":sesi_0" />
-        <service android:name=".sesi.SesiSyncSlot1Service" android:exported="false" android:process=":sesi_1" />
-        <service android:name=".sesi.SesiSyncSlot2Service" android:exported="false" android:process=":sesi_2" />
-        <service android:name=".sesi.SesiSyncSlot3Service" android:exported="false" android:process=":sesi_3" />
-        <service android:name=".sesi.SesiSyncSlot4Service" android:exported="false" android:process=":sesi_4" />
-        <service android:name=".sesi.SesiSyncSlot5Service" android:exported="false" android:process=":sesi_5" />
-        <service android:name=".sesi.SesiSyncSlot6Service" android:exported="false" android:process=":sesi_6" />
-        <service android:name=".sesi.SesiSyncSlot7Service" android:exported="false" android:process=":sesi_7" />
-        <service android:name=".sesi.SesiSyncSlot8Service" android:exported="false" android:process=":sesi_8" />
-        <service android:name=".sesi.SesiSyncSlot9Service" android:exported="false" android:process=":sesi_9" />
+        <service android:name=".sesi.SesiSyncSlot0Service" android:exported="false" android:process=":sesi_0" android:stopWithTask="false" />
+        <service android:name=".sesi.SesiSyncSlot1Service" android:exported="false" android:process=":sesi_1" android:stopWithTask="false" />
+        <service android:name=".sesi.SesiSyncSlot2Service" android:exported="false" android:process=":sesi_2" android:stopWithTask="false" />
+        <service android:name=".sesi.SesiSyncSlot3Service" android:exported="false" android:process=":sesi_3" android:stopWithTask="false" />
+        <service android:name=".sesi.SesiSyncSlot4Service" android:exported="false" android:process=":sesi_4" android:stopWithTask="false" />
+        <service android:name=".sesi.SesiSyncSlot5Service" android:exported="false" android:process=":sesi_5" android:stopWithTask="false" />
+        <service android:name=".sesi.SesiSyncSlot6Service" android:exported="false" android:process=":sesi_6" android:stopWithTask="false" />
+        <service android:name=".sesi.SesiSyncSlot7Service" android:exported="false" android:process=":sesi_7" android:stopWithTask="false" />
+        <service android:name=".sesi.SesiSyncSlot8Service" android:exported="false" android:process=":sesi_8" android:stopWithTask="false" />
+        <service android:name=".sesi.SesiSyncSlot9Service" android:exported="false" android:process=":sesi_9" android:stopWithTask="false" />
+
+        <receiver
+            android:name=".sesi.PenjagaAutoApproveReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <provider
             android:name="androidx.core.content.FileProvider"
@@ -172,6 +185,19 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <receiver
+            android:name=".widget.WidgetMuseKantorProvider"
+            android:exported="true"
+            android:label="Kantor &amp; Kuota Muse">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="id.skydash.musevault.AKSI_SEGAR_WIDGET" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_muse_kantor_info" />
+        </receiver>
 
     </application>
 

@@ -11,7 +11,6 @@ import id.skydash.musevault.data.model.PetaSlotDto
 import id.skydash.musevault.domain.model.StatusSesiAktif
 import id.skydash.musevault.domain.repository.PengelolaSesiProses
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -38,53 +37,74 @@ class PelacakProsesSesi(
     override fun amatiSesiAktif(): Flow<Map<String, StatusSesiAktif>> = _sesiAktif.asStateFlow()
 
     override suspend fun segarkanStatusProses(): Map<String, StatusSesiAktif> = mutex.withLock {
-        val petaLive = hitungStatusLive()
-        _sesiAktif.value = petaLive
-        petaLive
+        dalamKunciLintasProses {
+            val sekarang = System.currentTimeMillis()
+            val prosesAktif = ambilProsesSlotBerjalan()
+            val daftarSlot = rekonsiliasiDaftarSlot(prosesAktif, bacaPetaSlotMentah(), sekarang)
+            simpanPetaSlotMentah(daftarSlot)
+            val petaLive = hitungStatusLive(daftarSlot, prosesAktif)
+            _sesiAktif.value = petaLive
+            petaLive
+        }
     }
 
     override suspend fun bukaSesiAkun(idAkun: String): Hasil<Int> = mutex.withLock {
         runCatching {
-            val prosesAktif = ambilProsesSlotBerjalan()
-            val daftarSlot = bacaPetaSlot().filter { prosesAktif.containsKey(it.indeksSlot) }.toMutableList()
+            dalamKunciLintasProses {
+                val sekarang = System.currentTimeMillis()
+                var prosesAktif = ambilProsesSlotBerjalan()
+                val daftarSlot = rekonsiliasiDaftarSlot(prosesAktif, bacaPetaSlotMentah(), sekarang).toMutableList()
 
-            val sudahAda = daftarSlot.firstOrNull { it.idAkun == idAkun }
-            if (sudahAda != null) {
-                val diperbarui = daftarSlot.map {
-                    if (it.indeksSlot == sudahAda.indeksSlot) it.copy(dibukaPadaMillis = System.currentTimeMillis()) else it
+                val sudahAda = daftarSlot.firstOrNull { it.idAkun == idAkun }
+                if (sudahAda != null) {
+                    val diperbarui = daftarSlot.map {
+                        if (it.indeksSlot == sudahAda.indeksSlot) it.copy(dibukaPadaMillis = sekarang) else it
+                    }
+                    simpanPetaSlotMentah(diperbarui)
+                    _sesiAktif.value = hitungStatusLive(diperbarui, prosesAktif)
+                    return@dalamKunciLintasProses sudahAda.indeksSlot
                 }
-                simpanPetaSlot(diperbarui)
-                _sesiAktif.value = hitungStatusLive(diperbarui, prosesAktif)
-                return@runCatching sudahAda.indeksSlot
-            }
 
-            val slotTerpakai = daftarSlot.map { it.indeksSlot }.toSet()
-            val slotKosong = (0 until KonstantaMuse.JUMLAH_SLOT_PROSES).firstOrNull { it !in slotTerpakai }
-
-            val slotDipilih = if (slotKosong != null) {
-                slotKosong
-            } else {
-                // Jika semua 10 slot penuh, matikan proses paling lama agar direktori WebView baru bisa diinisialisasi bersih.
-                val terlama = daftarSlot.minByOrNull { it.dibukaPadaMillis }
-                    ?: error("Tidak ada slot tersedia")
-                prosesAktif[terlama.indeksSlot]?.let {
-                    Process.killProcess(it.pid)
-                    delay(150)
+                val slotTerpakai = daftarSlot.map { it.indeksSlot }.toSet()
+                val slotRumah = (idAkun.hashCode() and 0x7fffffff) % KonstantaMuse.JUMLAH_SLOT_PROSES
+                val kandidatBebas = (0 until KonstantaMuse.JUMLAH_SLOT_PROSES).filter {
+                    it !in slotTerpakai && !prosesAktif.containsKey(it)
                 }
-                daftarSlot.removeAll { it.indeksSlot == terlama.indeksSlot }
-                terlama.indeksSlot
-            }
 
-            daftarSlot.add(
-                PenugasanSlotDto(
-                    indeksSlot = slotDipilih,
-                    idAkun = idAkun,
-                    dibukaPadaMillis = System.currentTimeMillis(),
-                ),
-            )
-            simpanPetaSlot(daftarSlot)
-            _sesiAktif.value = hitungStatusLive(daftarSlot, prosesAktif)
-            slotDipilih
+                val slotDipilih = when {
+                    slotRumah in kandidatBebas -> slotRumah
+                    kandidatBebas.isNotEmpty() -> kandidatBebas.first()
+                    else -> {
+                        val orphan = (0 until KonstantaMuse.JUMLAH_SLOT_PROSES).firstOrNull {
+                            it !in slotTerpakai && prosesAktif.containsKey(it)
+                        }
+                        if (orphan != null) {
+                            matikanProsesSlotDanTunggu(orphan, prosesAktif[orphan]?.pid)
+                            prosesAktif = ambilProsesSlotBerjalan()
+                            orphan
+                        } else {
+                            // Semua slot penuh: bebaskan proses paling lama agar WebView baru tidak tabrakan.
+                            val terlama = daftarSlot.minByOrNull { it.dibukaPadaMillis }
+                                ?: error("Tidak ada slot tersedia")
+                            matikanProsesSlotDanTunggu(terlama.indeksSlot, prosesAktif[terlama.indeksSlot]?.pid)
+                            prosesAktif = ambilProsesSlotBerjalan()
+                            daftarSlot.removeAll { it.indeksSlot == terlama.indeksSlot }
+                            terlama.indeksSlot
+                        }
+                    }
+                }
+
+                daftarSlot.add(
+                    PenugasanSlotDto(
+                        indeksSlot = slotDipilih,
+                        idAkun = idAkun,
+                        dibukaPadaMillis = sekarang,
+                    ),
+                )
+                simpanPetaSlotMentah(daftarSlot)
+                _sesiAktif.value = hitungStatusLive(daftarSlot, prosesAktif)
+                slotDipilih
+            }
         }.fold(
             onSuccess = { Hasil.Sukses(it) },
             onFailure = { Hasil.Gagal(KesalahanAplikasi.Penyimpanan("Gagal mengalokasikan slot sesi: ${it.message}")) },
@@ -93,18 +113,24 @@ class PelacakProsesSesi(
 
     override suspend fun tidurkanSesiAkun(idAkun: String): Hasil<Unit> = mutex.withLock {
         runCatching {
-            val prosesAktif = ambilProsesSlotBerjalan()
-            val daftarSlot = bacaPetaSlot()
-            val target = daftarSlot.firstOrNull { it.idAkun == idAkun }
-            if (target != null) {
-                prosesAktif[target.indeksSlot]?.let {
-                    Process.killProcess(it.pid)
-                    delay(120)
+            dalamKunciLintasProses {
+                val sekarang = System.currentTimeMillis()
+                val prosesAktif = ambilProsesSlotBerjalan()
+                val daftarSlot = rekonsiliasiDaftarSlot(prosesAktif, bacaPetaSlotMentah(), sekarang)
+                val targetSlots = daftarSlot.filter { it.idAkun == idAkun }.map { it.indeksSlot }.toMutableSet()
+                prosesAktif.forEach { (slot, proc) ->
+                    val pemilik = bacaPemilikSlot(slot)
+                    if (pemilik != null && pemilik.first == proc.pid && pemilik.second == idAkun) {
+                        targetSlots.add(slot)
+                    }
                 }
+                for (slot in targetSlots) {
+                    matikanProsesSlotDanTunggu(slot, prosesAktif[slot]?.pid)
+                }
+                val sisa = daftarSlot.filterNot { it.idAkun == idAkun || it.indeksSlot in targetSlots }
+                simpanPetaSlotMentah(sisa)
+                _sesiAktif.value = hitungStatusLive(sisa, ambilProsesSlotBerjalan())
             }
-            val sisa = daftarSlot.filterNot { it.idAkun == idAkun }
-            simpanPetaSlot(sisa)
-            _sesiAktif.value = hitungStatusLive(sisa, ambilProsesSlotBerjalan())
         }.fold(
             onSuccess = { Hasil.Sukses(Unit) },
             onFailure = { Hasil.Gagal(KesalahanAplikasi.Penyimpanan("Gagal menidurkan sesi akun.")) },
@@ -113,15 +139,20 @@ class PelacakProsesSesi(
 
     override suspend fun tidurkanSemuaSesi(): Hasil<Int> = mutex.withLock {
         runCatching {
-            val prosesAktif = ambilProsesSlotBerjalan()
-            var jumlah = 0
-            prosesAktif.values.forEach { info ->
-                Process.killProcess(info.pid)
-                jumlah++
+            dalamKunciLintasProses {
+                val prosesAktif = ambilProsesSlotBerjalan()
+                var jumlah = 0
+                prosesAktif.forEach { (slot, info) ->
+                    matikanProsesSlotDanTunggu(slot, info.pid)
+                    jumlah++
+                }
+                for (slot in 0 until KonstantaMuse.JUMLAH_SLOT_PROSES) {
+                    hapusPemilikSlot(slot)
+                }
+                simpanPetaSlotMentah(emptyList())
+                _sesiAktif.value = emptyMap()
+                jumlah
             }
-            simpanPetaSlot(emptyList())
-            _sesiAktif.value = emptyMap()
-            jumlah
         }.fold(
             onSuccess = { Hasil.Sukses(it) },
             onFailure = { Hasil.Gagal(KesalahanAplikasi.Penyimpanan("Gagal menidurkan seluruh sesi.")) },
@@ -130,31 +161,93 @@ class PelacakProsesSesi(
 
     override suspend fun resetCookieAkun(idAkun: String): Hasil<Unit> = mutex.withLock {
         runCatching {
-            val prosesAktif = ambilProsesSlotBerjalan()
-            val daftarSlot = bacaPetaSlot()
-            val target = daftarSlot.firstOrNull { it.idAkun == idAkun }
-            if (target != null) {
-                prosesAktif[target.indeksSlot]?.let { Process.killProcess(it.pid) }
-                simpanPetaSlot(daftarSlot.filterNot { it.idAkun == idAkun })
-            }
-            val suffix = KonstantaMuse.buatSuffixDirektori(idAkun)
-            withContext(Dispatchers.IO) {
+            dalamKunciLintasProses {
+                val sekarang = System.currentTimeMillis()
+                val prosesAktif = ambilProsesSlotBerjalan()
+                val daftarSlot = rekonsiliasiDaftarSlot(prosesAktif, bacaPetaSlotMentah(), sekarang)
+                val target = daftarSlot.firstOrNull { it.idAkun == idAkun }
+                if (target != null) {
+                    matikanProsesSlotDanTunggu(target.indeksSlot, prosesAktif[target.indeksSlot]?.pid)
+                }
+                val sisa = daftarSlot.filterNot { it.idAkun == idAkun }
+                simpanPetaSlotMentah(sisa)
+                val suffix = KonstantaMuse.buatSuffixDirektori(idAkun)
                 File(context.dataDir, "app_webview_$suffix").deleteRecursively()
                 File(context.cacheDir, "WebView/$suffix").deleteRecursively()
                 File(direktoriSesi, "cookie_sync_$suffix.txt").delete()
+                _sesiAktif.value = hitungStatusLive(sisa, ambilProsesSlotBerjalan())
             }
-            _sesiAktif.value = hitungStatusLive(bacaPetaSlot(), ambilProsesSlotBerjalan())
         }.fold(
             onSuccess = { Hasil.Sukses(Unit) },
             onFailure = { Hasil.Gagal(KesalahanAplikasi.Penyimpanan("Gagal mereset cookie sesi: ${it.message}")) },
         )
     }
 
-    private suspend fun hitungStatusLive(): Map<String, StatusSesiAktif> {
-        val prosesAktif = ambilProsesSlotBerjalan()
-        val daftarSlot = bacaPetaSlot().filter { prosesAktif.containsKey(it.indeksSlot) }
-        simpanPetaSlot(daftarSlot)
-        return hitungStatusLive(daftarSlot, prosesAktif)
+    private suspend fun <T> dalamKunciLintasProses(blok: () -> T): T = withContext(Dispatchers.IO) {
+        val berkasKunci = File(direktoriSesi, NAMA_FILE_LOCK_TX)
+        RandomAccessFile(berkasKunci, "rw").use { raf ->
+            raf.channel.lock().use {
+                blok()
+            }
+        }
+    }
+
+    private fun matikanProsesSlotDanTunggu(indeksSlot: Int, pid: Int?) {
+        hapusPemilikSlot(indeksSlot)
+        if (pid == null) return
+        Process.killProcess(pid)
+        repeat(6) {
+            runCatching { Thread.sleep(80L) }
+            val masihAda = ambilProsesSlotBerjalan()[indeksSlot]?.pid == pid
+            if (!masihAda) return
+        }
+    }
+
+    private fun rekonsiliasiDaftarSlot(
+        prosesAktif: Map<Int, ActivityManager.RunningAppProcessInfo>,
+        daftarJson: List<PenugasanSlotDto>,
+        sekarang: Long,
+    ): List<PenugasanSlotDto> {
+        val peta = LinkedHashMap<Int, PenugasanSlotDto>()
+        daftarJson.forEach { entri ->
+            val hidup = prosesAktif.containsKey(entri.indeksSlot)
+            val baruDibuka = (sekarang - entri.dibukaPadaMillis) in 0L..MASA_TENANG_BOOT_MS
+            if (hidup || baruDibuka) {
+                peta[entri.indeksSlot] = entri
+            } else {
+                hapusPemilikSlot(entri.indeksSlot)
+            }
+        }
+
+        // File pemilik per-PID adalah sumber kebenaran jika ada proses :sesi_N hidup di luar JSON.
+        prosesAktif.forEach { (slot, info) ->
+            val pemilik = bacaPemilikSlot(slot)
+            if (pemilik != null && pemilik.first == info.pid && pemilik.second.isNotBlank()) {
+                val idNyata = pemilik.second
+                val konflikLain = peta.values.filter { it.idAkun == idNyata && it.indeksSlot != slot }
+                konflikLain.forEach { peta.remove(it.indeksSlot) }
+                peta[slot] = PenugasanSlotDto(
+                    indeksSlot = slot,
+                    idAkun = idNyata,
+                    dibukaPadaMillis = peta[slot]?.dibukaPadaMillis ?: sekarang,
+                )
+            }
+        }
+        return peta.values.toList()
+    }
+
+    private fun bacaPemilikSlot(indeksSlot: Int): Pair<Int, String>? {
+        val berkas = File(direktoriSesi, "slot_owner_$indeksSlot.txt")
+        if (!berkas.exists()) return null
+        val bagian = runCatching { berkas.readText().trim().split("|", limit = 2) }.getOrNull() ?: return null
+        if (bagian.size != 2) return null
+        val pid = bagian[0].toIntOrNull() ?: return null
+        val idAkun = bagian[1].trim()
+        return if (idAkun.isNotBlank()) pid to idAkun else null
+    }
+
+    private fun hapusPemilikSlot(indeksSlot: Int) {
+        runCatching { File(direktoriSesi, "slot_owner_$indeksSlot.txt").delete() }
     }
 
     private fun hitungStatusLive(
@@ -197,31 +290,28 @@ class PelacakProsesSesi(
         return peta
     }
 
-    private suspend fun bacaPetaSlot(): List<PenugasanSlotDto> = withContext(Dispatchers.IO) {
+    private fun bacaPetaSlotMentah(): List<PenugasanSlotDto> {
         val berkas = File(direktoriSesi, NAMA_FILE_SLOT)
-        if (!berkas.exists()) return@withContext emptyList()
-        val berkasKunci = File(direktoriSesi, "$NAMA_FILE_SLOT.lock")
-        RandomAccessFile(berkasKunci, "rw").use { raf ->
-            raf.channel.lock(0L, Long.MAX_VALUE, true).use {
-                runCatching {
-                    json.decodeFromString<PetaSlotDto>(berkas.readText()).daftarSlot
-                }.getOrDefault(emptyList())
-            }
-        }
+        if (!berkas.exists()) return emptyList()
+        return runCatching {
+            json.decodeFromString<PetaSlotDto>(berkas.readText()).daftarSlot
+        }.getOrDefault(emptyList())
     }
 
-    private suspend fun simpanPetaSlot(daftar: List<PenugasanSlotDto>) = withContext(Dispatchers.IO) {
+    private fun simpanPetaSlotMentah(daftar: List<PenugasanSlotDto>) {
         val berkas = File(direktoriSesi, NAMA_FILE_SLOT)
-        val berkasKunci = File(direktoriSesi, "$NAMA_FILE_SLOT.lock")
+        val tmp = File(direktoriSesi, "$NAMA_FILE_SLOT.tmp")
         val teks = json.encodeToString(PetaSlotDto(daftarSlot = daftar))
-        RandomAccessFile(berkasKunci, "rw").use { raf ->
-            raf.channel.lock().use {
-                berkas.writeText(teks)
-            }
+        tmp.writeText(teks)
+        if (!tmp.renameTo(berkas)) {
+            berkas.writeText(teks)
+            tmp.delete()
         }
     }
 
     companion object {
         private const val NAMA_FILE_SLOT = "slot_sesi.json"
+        private const val NAMA_FILE_LOCK_TX = "slot_sesi_tx.lock"
+        private const val MASA_TENANG_BOOT_MS = 15_000L
     }
 }

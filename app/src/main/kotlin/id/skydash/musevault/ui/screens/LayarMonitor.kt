@@ -779,6 +779,27 @@ private fun KartuAutoApproveLatar(
 ) {
     val token = LocalTokenMuse.current
     val konteks = LocalContext.current
+    androidx.compose.runtime.DisposableEffect(konteks) {
+        val penerima = object : android.content.BroadcastReceiver() {
+            override fun onReceive(ctx: android.content.Context?, intent: android.content.Intent?) {
+                val aktif = intent?.getBooleanExtra(
+                    id.skydash.musevault.sesi.LayananPenjagaAutoApprove.KUNCI_STATUS_AKTIF,
+                    false,
+                ) ?: false
+                val wadah = (konteks.applicationContext as id.skydash.musevault.MuseApplication).wadah
+                wadah.penyimpanLogAutoApprove.aturLatarAktif(aktif)
+            }
+        }
+        ContextCompat.registerReceiver(
+            konteks,
+            penerima,
+            android.content.IntentFilter(id.skydash.musevault.sesi.LayananPenjagaAutoApprove.AKSI_STATUS_BERUBAH),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        onDispose {
+            runCatching { konteks.unregisterReceiver(penerima) }
+        }
+    }
     val pemintaIzinNotif = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) {

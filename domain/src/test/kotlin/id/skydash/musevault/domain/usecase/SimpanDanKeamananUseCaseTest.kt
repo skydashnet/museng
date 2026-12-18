@@ -41,6 +41,7 @@ private class PengelolaPengaturanPalsu : PengelolaPengaturan {
     private val state = MutableStateFlow(PengaturanAplikasi())
     override fun amatiPengaturan(): Flow<PengaturanAplikasi> = state
     override suspend fun ubahModeTema(modeTema: ModeTema): Hasil<Unit> = Hasil.Sukses(Unit)
+    override suspend fun ubahNamaPemberiMisi(nama: String): Hasil<Unit> = Hasil.Sukses(Unit)
     override suspend fun aturPinBaru(pin: String): Hasil<Unit> = Hasil.Sukses(Unit)
     override suspend fun verifikasiPin(pin: String): Hasil<Boolean> = Hasil.Sukses(true)
     override suspend fun hapusPin(): Hasil<Unit> = Hasil.Sukses(Unit)
@@ -100,6 +101,13 @@ class SimpanDanKeamananUseCaseTest {
         assertTrue(useCase.aturPin("12").let { it is Hasil.Gagal })
         assertTrue(useCase.aturPin("12ab").let { it is Hasil.Gagal })
         assertTrue(useCase.aturPin("123456").let { it is Hasil.Sukses })
+    }
+
+    @Test
+    fun ubahNamaPemberiMisi_memvalidasiKosong() = runTest {
+        val useCase = KelolaPengaturanUseCase(PengelolaPengaturanPalsu())
+        assertTrue(useCase.ubahNamaPemberiMisi("   ") is Hasil.Gagal)
+        assertTrue(useCase.ubahNamaPemberiMisi("  Boss Andika  ") is Hasil.Sukses)
     }
 
     @Test

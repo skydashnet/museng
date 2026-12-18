@@ -176,6 +176,16 @@ class GudangAkunLokal(
         )
     }
 
+    override suspend fun ubahNamaPemberiMisi(nama: String): Hasil<Unit> = mutexPengaturan.withLock {
+        runCatching {
+            val dtoSaatIni = bacaPengaturanMentah()
+            simpanPengaturanMentah(dtoSaatIni.copy(namaPemberiMisi = nama.trim().ifBlank { "Boss" }))
+        }.fold(
+            onSuccess = { Hasil.Sukses(Unit) },
+            onFailure = { Hasil.Gagal(KesalahanAplikasi.Penyimpanan("Gagal menyimpan nama Boss kantor.")) },
+        )
+    }
+
     override suspend fun aturPinBaru(pin: String): Hasil<Unit> = mutexPengaturan.withLock {
         runCatching {
             val dtoSaatIni = bacaPengaturanMentah()

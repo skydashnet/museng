@@ -28,6 +28,7 @@ import id.skydash.musevault.domain.model.MisiKantor
 import id.skydash.musevault.domain.model.PesanKantor
 import id.skydash.musevault.domain.model.StatusMisiKantor
 import id.skydash.musevault.domain.model.TipePesanKantor
+import id.skydash.musevault.widget.WidgetMuseKantorProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -41,6 +42,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -148,18 +150,22 @@ class PengelolaKantor(
             )
         }
 
-        val rondeAman = jumlahRonde.coerceIn(1, 3)
+        val rondeAman = if (jumlahRonde <= 0) 0 else jumlahRonde.coerceIn(1, 3)
         val konkurenAman = maksKonkuren.coerceIn(1, 2)
         val sekarang = System.currentTimeMillis()
         val idMisi = UUID.randomUUID().toString()
         val judulRingkas = briefBersih.lineSequence().firstOrNull()?.trim()?.take(48).orEmpty()
             .ifBlank { "Misi Kantor" }
 
+        val namaBoss = runCatching {
+            gudangAkunLokal.amatiPengaturan().first().namaPemberiMisi.trim().ifBlank { "Boss" }
+        }.getOrDefault("Boss")
+
         val pesanBoss = PesanKantor(
             id = UUID.randomUUID().toString(),
             idMisi = idMisi,
             pengirimId = "boss",
-            pengirimAlias = "Boss Skydash",
+            pengirimAlias = namaBoss,
             peran = PeranKantor.UMUM,
             isi = briefBersih,
             ronde = 0,
@@ -187,6 +193,7 @@ class PengelolaKantor(
         _misiAktif.value = misiAwal
         penyimpanKantor.simpanMisi(misiAwal)
         LayananKantorForeground.mulai(context, "Memulai ${mode.label}: $judulRingkas")
+        WidgetMuseKantorProvider.perbaruiSemuaWidget(context)
 
         jobMisiAktif = scope.launch {
             jalankanSiklusMisi(
@@ -206,9 +213,13 @@ class PengelolaKantor(
         job?.cancel()
         val misi = _misiAktif.value
         if (misi != null && misi.status == StatusMisiKantor.BERJALAN) {
+            val namaBoss = misi.daftarPesan.firstOrNull { it.pengirimId == "boss" }
+                ?.pengirimAlias
+                ?.takeIf { it.isNotBlank() }
+                ?: "Boss"
             val berhenti = misi.copy(
                 status = StatusMisiKantor.DIBATALKAN,
-                langkahSekarang = "Dihentikan oleh Boss Skydash",
+                langkahSekarang = "Dihentikan oleh $namaBoss",
                 selesaiPadaMillis = System.currentTimeMillis(),
             )
             _misiAktif.value = berhenti
@@ -218,6 +229,7 @@ class PengelolaKantor(
             }
         }
         LayananKantorForeground.hentikan(context)
+        WidgetMuseKantorProvider.perbaruiSemuaWidget(context)
     }
 
     private suspend fun jalankanSiklusMisi(
@@ -276,6 +288,7 @@ class PengelolaKantor(
             misi = misi.copy(langkahSekarang = teks)
             _misiAktif.value = misi
             LayananKantorForeground.perbarui(context, teks)
+            WidgetMuseKantorProvider.perbaruiSemuaWidget(context)
         }
 
         try {
@@ -286,9 +299,16 @@ class PengelolaKantor(
 
             if (misi.mode == ModeKantor.DISKUSI_BERGILIR) {
                 val transkrip = mutableListOf<TranskripRingkas>()
-                for (ronde in 1..misi.jumlahRonde) {
+                val takTerbatas = misi.jumlahRonde <= 0
+                var ronde = 1
+                while (takTerbatas || ronde <= misi.jumlahRonde) {
+                    var adaSuksesDiRonde = false
                     for ((akun, info) in semuaInfoPeserta) {
-                        val langkah = "Ronde $ronde/${misi.jumlahRonde}: ${akun.alias} berpendapat..."
+                        val langkah = if (takTerbatas) {
+                            "Ronde $ronde (Unlimited): ${akun.alias} berpendapat..."
+                        } else {
+                            "Ronde $ronde/${misi.jumlahRonde}: ${akun.alias} berpendapat..."
+                        }
                         perbaruiLangkah(langkah)
                         val prompt = PenguraiKantor.bangunPromptDiskusiPeserta(
                             briefUtama = misi.brief,
@@ -313,6 +333,7 @@ class PengelolaKantor(
                             gagal = !sukses,
                         )
                         if (sukses && teksBersih.isNotBlank()) {
+                            adaSuksesDiRonde = true
                             transkrip.add(
                                 TranskripRingkas(
                                     pengirimAlias = akun.alias,
@@ -323,6 +344,10 @@ class PengelolaKantor(
                             )
                         }
                     }
+                    if (!adaSuksesDiRonde && takTerbatas) {
+                        break
+                    }
+                    ronde++
                 }
 
                 if (transkrip.isEmpty()) {
@@ -545,6 +570,7 @@ class PengelolaKantor(
             bersihkanSemuaSlotKantor()
             lepasReceiverHasilChat()
             LayananKantorForeground.hentikan(context)
+            WidgetMuseKantorProvider.perbaruiSemuaWidget(context)
         }
     }
 

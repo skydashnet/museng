@@ -44,6 +44,9 @@ object PenjagaProsesWebView {
     var webViewVisual: WeakReference<WebView>? = null
     var jembatanProxyAktif: JembatanProxyLokal? = null
     var pendengarChatKantor: ((requestId: String, sukses: Boolean, teks: String, galat: String) -> Unit)? = null
+
+    @Volatile
+    var layananHeadlessAktif: Boolean = false
 }
 
 object PembantuWebViewMuse {
@@ -79,14 +82,40 @@ object PembantuWebViewMuse {
         runCatching { Os.setenv("TZ", ZONA_WAKTU_US, true) }
     }
 
-    fun pastikanDataDirectorySuffix(idAkun: String): Boolean {
+    fun pastikanDataDirectorySuffix(context: Context, idAkun: String): Boolean {
         val terpasang = PenjagaProsesWebView.idAkunTerpasang
         if (terpasang == null) {
-            WebView.setDataDirectorySuffix(KonstantaMuse.buatSuffixDirektori(idAkun))
+            val hasil = runCatching {
+                WebView.setDataDirectorySuffix(KonstantaMuse.buatSuffixDirektori(idAkun))
+            }
+            if (hasil.isFailure) return false
             PenjagaProsesWebView.idAkunTerpasang = idAkun
+            catatPemilikSlotProses(context, idAkun)
             return true
         }
         return terpasang == idAkun
+    }
+
+    fun catatPemilikSlotProses(context: Context, idAkun: String) {
+        val indeks = indeksSlotProsesSaatIni(context.packageName) ?: return
+        val berkas = File(File(context.filesDir, "brankas").apply { mkdirs() }, "slot_owner_$indeks.txt")
+        val tmp = File(berkas.parentFile, "slot_owner_$indeks.tmp")
+        runCatching {
+            val isi = "${android.os.Process.myPid()}|$idAkun"
+            tmp.writeText(isi)
+            if (!tmp.renameTo(berkas)) {
+                berkas.writeText(isi)
+                tmp.delete()
+            }
+        }
+    }
+
+    fun indeksSlotProsesSaatIni(packageName: String): Int? {
+        val namaProses = runCatching { android.app.Application.getProcessName() }.getOrNull().orEmpty()
+        val prefix = "$packageName:sesi_"
+        if (!namaProses.startsWith(prefix)) return null
+        return namaProses.removePrefix(prefix).toIntOrNull()
+            ?.takeIf { it in 0 until KonstantaMuse.JUMLAH_SLOT_PROSES }
     }
 
     fun berkasPenandaCookieSync(context: Context, idAkun: String): File {

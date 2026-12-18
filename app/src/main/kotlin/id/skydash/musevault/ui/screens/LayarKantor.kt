@@ -55,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -172,6 +173,14 @@ private fun KontenKantor(
         HeaderKantorManga(
             misiAktif = state.misiAktif,
             saatTambahAkun = saatTambahAkun,
+        )
+
+        SeksiSimulasiKantorManga(
+            daftarAkun = state.daftarAkun,
+            petaResource = state.petaResource,
+            misiAktif = state.misiAktif,
+            idPesertaTerpilih = state.idPesertaTerpilih,
+            idMandorTerpilih = state.idMandor,
         )
 
         Box(modifier = Modifier.padding(horizontal = 16.dp)) {
@@ -328,10 +337,10 @@ private fun KontenKantor(
                                 style = MaterialTheme.typography.labelMedium,
                                 color = token.teksSekunder,
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                listOf(1, 2, 3).forEach { r ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                listOf(1, 2, 3, 0).forEach { r ->
                                     PilihanAngkaKecil(
-                                        teks = "${r}x",
+                                        teks = if (r == 0) "∞" else "${r}x",
                                         terpilih = state.jumlahRonde == r,
                                         aktif = !sedangJalan,
                                         saatKlik = { saatUbahRonde(r) },
@@ -863,14 +872,67 @@ private fun SeksiPapanDiskusi(
             }
         }
 
-        misi.daftarPesan.forEach { pesan ->
+        val formatJamPesan = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+        misi.daftarPesan.forEachIndexed { indeks, pesan ->
+            val sebelumnya = misi.daftarPesan.getOrNull(indeks - 1)
+            val labelPembatas = when {
+                pesan.tipe == TipePesanKantor.HASIL_FINAL && sebelumnya?.tipe != TipePesanKantor.HASIL_FINAL ->
+                    "KEPUTUSAN FINAL"
+                pesan.tipe == TipePesanKantor.RENCANA_MANDOR ->
+                    "PEMBAGIAN TUGAS"
+                pesan.tipe == TipePesanKantor.HASIL_WORKER && sebelumnya?.tipe != TipePesanKantor.HASIL_WORKER ->
+                    "LAPORAN HASIL WORKER"
+                pesan.tipe == TipePesanKantor.DISKUSI &&
+                    (sebelumnya == null || sebelumnya.ronde != pesan.ronde || sebelumnya.tipe != TipePesanKantor.DISKUSI) ->
+                    if (misi.mode == ModeKantor.DELEGASI_PARALEL) "KOORDINASI LINTAS-PERAN" else "RONDE DISKUSI ${pesan.ronde}"
+                else -> null
+            }
+            if (labelPembatas != null) {
+                PembatasBabakRapat(label = labelPembatas)
+            }
+
             KartuPesanKantor(
                 pesan = pesan,
                 akun = petaAkun[pesan.pengirimId],
                 resource = petaResource[pesan.pengirimId],
+                adalahMandor = pesan.pengirimId == misi.idMandor,
+                jamTeks = if (pesan.waktuMillis > 0L) formatJamPesan.format(Date(pesan.waktuMillis)) else "",
                 saatSalin = { saatSalinTeks(pesan.isi) },
             )
         }
+    }
+}
+
+@Composable
+private fun PembatasBabakRapat(label: String) {
+    val token = LocalTokenMuse.current
+    val bentuk = ingatBentukJajarGenjang(kemiringan = 6.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(modifier = Modifier.weight(1f).height(1.dp).background(token.batasHalus))
+        Box(
+            modifier = Modifier
+                .clip(bentuk)
+                .background(token.kartuSekunder)
+                .border(1.dp, token.tintaPanel, bentuk)
+                .padding(horizontal = 10.dp, vertical = 2.dp),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 0.6.sp,
+                ),
+                color = token.teksUtama,
+            )
+        }
+        Box(modifier = Modifier.weight(1f).height(1.dp).background(token.batasHalus))
     }
 }
 
@@ -879,116 +941,171 @@ private fun KartuPesanKantor(
     pesan: PesanKantor,
     akun: AkunMuse?,
     resource: InfoResourceMuse?,
+    adalahMandor: Boolean,
+    jamTeks: String,
     saatSalin: () -> Unit,
 ) {
     val token = LocalTokenMuse.current
     val bentuk = ingatBentukKoma(potongKananAtas = 14.dp, potongKiriBawah = 12.dp, potongSudutLain = 2.dp)
     val bentukBadge = ingatBentukJajarGenjang(kemiringan = 5.dp)
-    val finalOrError = pesan.tipe == TipePesanKantor.HASIL_FINAL || pesan.gagal
-    val warnaGaris = when {
+    val adalahBoss = pesan.pengirimId == "boss" || pesan.tipe == TipePesanKantor.BRIEF_BOSS
+    val adalahFinal = pesan.tipe == TipePesanKantor.HASIL_FINAL
+    val finalOrError = adalahFinal || pesan.gagal
+
+    val warnaIdentitas = when {
         pesan.gagal -> token.merahTeks
-        pesan.tipe == TipePesanKantor.HASIL_FINAL -> token.aksenUtama
+        adalahBoss -> token.aksenUtama
+        adalahFinal -> token.aksenUtama
+        akun != null -> Color(akun.warnaPenanda.kodeHex)
         else -> token.tintaPanel
     }
+    val warnaLatarKartu = when {
+        pesan.gagal -> lerp(token.kartuUtama, token.merahTeks, 0.10f)
+        adalahBoss -> token.tintaPanel
+        adalahFinal -> token.kartuUtama
+        adalahMandor -> token.kartuUtama
+        else -> lerp(token.kartuUtama, warnaIdentitas, 0.09f)
+    }
+    val warnaGaris = when {
+        pesan.gagal -> token.merahTeks
+        adalahFinal -> token.aksenUtama
+        adalahBoss -> token.tintaPanel
+        adalahMandor -> token.aksenUtama
+        else -> warnaIdentitas
+    }
+    val teksUtamaKartu = if (adalahBoss) token.kartuUtama else token.teksUtama
+    val teksSekunderKartu = if (adalahBoss) token.kartuUtama.copy(alpha = 0.78f) else token.teksSekunder
 
-    Column(
+    val paddingGeser = when {
+        adalahBoss -> PaddingValues(start = 26.dp)
+        adalahFinal || adalahMandor -> PaddingValues(end = 14.dp)
+        else -> PaddingValues(start = 14.dp)
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .panelManga(
-                bentuk = bentuk,
-                warnaLatar = token.kartuUtama,
-                warnaGaris = warnaGaris,
-                warnaBayangan = if (pesan.tipe == TipePesanKantor.HASIL_FINAL) token.aksenUtama else token.bayanganManga,
-                jarakBayangan = if (finalOrError) 4.dp else 3.dp,
-                tebalGaris = if (finalOrError) 2.dp else 1.5.dp,
-                arsirBayangan = false,
-            )
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(paddingGeser),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .panelManga(
+                    bentuk = bentuk,
+                    warnaLatar = warnaLatarKartu,
+                    warnaGaris = warnaGaris,
+                    warnaBayangan = if (adalahFinal) token.aksenUtama else token.bayanganManga,
+                    jarakBayangan = if (finalOrError) 4.dp else 3.dp,
+                    tebalGaris = if (finalOrError) 2.dp else 1.6.dp,
+                    arsirBayangan = false,
+                )
+                .padding(start = 12.dp, end = 12.dp, top = 11.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                AvatarAkunMuse(
-                    nama = pesan.pengirimAlias,
-                    warnaHex = akun?.warnaPenanda?.kodeHex ?: 0xFFD62828L,
-                    aktif = false,
-                    pathAvatarLokal = resource?.pathAvatarLokal.orEmpty(),
-                    ukuran = 32.dp,
-                )
-                Column {
-                    Text(
-                        text = pesan.pengirimAlias,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
-                        color = token.teksUtama,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(4.dp)
+                            .height(30.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(warnaIdentitas),
                     )
-                    Text(
-                        text = if (pesan.pengirimId == "boss") "Pemberi Misi" else pesan.peran.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = token.teksSekunder,
+                    AvatarAkunMuse(
+                        nama = pesan.pengirimAlias,
+                        warnaHex = akun?.warnaPenanda?.kodeHex ?: 0xFFDC2626L,
+                        aktif = false,
+                        pathAvatarLokal = resource?.pathAvatarLokal.orEmpty(),
+                        ukuran = 30.dp,
+                        warnaBingkai = if (adalahBoss) token.kartuUtama else warnaIdentitas,
                     )
-                }
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .clip(bentukBadge)
-                        .background(
-                            when {
-                                pesan.gagal -> token.merahTeks
-                                pesan.tipe == TipePesanKantor.HASIL_FINAL -> token.aksenUtama
-                                else -> token.tintaPanel
-                            },
+                    Column {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = pesan.pengirimAlias,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
+                                color = teksUtamaKartu,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (jamTeks.isNotBlank()) {
+                                Text(
+                                    text = jamTeks,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    color = teksSekunderKartu,
+                                )
+                            }
+                        }
+                        Text(
+                            text = if (adalahBoss) "Pemberi Misi • Komando" else pesan.peran.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = teksSekunderKartu,
                         )
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                ) {
-                    val labelTipe = if (pesan.ronde > 0 && pesan.tipe == TipePesanKantor.DISKUSI) {
-                        "R${pesan.ronde} • ${pesan.tipe.label.uppercase()}"
-                    } else {
-                        pesan.tipe.label.uppercase()
                     }
-                    Text(
-                        text = labelTipe,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Black,
-                        ),
-                        color = if (pesan.gagal || pesan.tipe == TipePesanKantor.HASIL_FINAL) Color.White else token.kartuUtama,
-                    )
                 }
 
-                IconButton(
-                    onClick = saatSalin,
-                    modifier = Modifier.size(30.dp),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ContentCopy,
-                        contentDescription = "Salin pesan",
-                        tint = token.teksSekunder,
-                        modifier = Modifier.size(16.dp),
-                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(bentukBadge)
+                            .background(
+                                when {
+                                    pesan.gagal -> token.merahTeks
+                                    adalahFinal || adalahBoss -> token.aksenUtama
+                                    else -> warnaIdentitas
+                                },
+                            )
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                    ) {
+                        val labelTipe = if (pesan.ronde > 0 && pesan.tipe == TipePesanKantor.DISKUSI) {
+                            "R${pesan.ronde} • ${pesan.tipe.label.uppercase()}"
+                        } else {
+                            pesan.tipe.label.uppercase()
+                        }
+                        Text(
+                            text = labelTipe,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Black,
+                            ),
+                            color = Color.White,
+                        )
+                    }
+
+                    IconButton(
+                        onClick = saatSalin,
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ContentCopy,
+                            contentDescription = "Salin pesan",
+                            tint = teksSekunderKartu,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
                 }
             }
-        }
 
-        Text(
-            text = pesan.isi,
-            style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
-            color = if (pesan.gagal) token.merahTeks else token.teksUtama,
-        )
+            Text(
+                text = pesan.isi,
+                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
+                color = if (pesan.gagal) token.merahTeks else teksUtamaKartu,
+            )
+        }
     }
 }
 

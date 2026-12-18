@@ -194,7 +194,7 @@ class PenyimpanKantor(
             judul = judul,
             brief = brief,
             mode = runCatching { ModeKantor.valueOf(mode) }.getOrDefault(ModeKantor.DISKUSI_BERGILIR),
-            jumlahRonde = jumlahRonde.coerceIn(1, 3),
+            jumlahRonde = if (jumlahRonde <= 0) 0 else jumlahRonde.coerceIn(1, 3),
             maksKonkuren = maksKonkuren.coerceIn(1, 2),
             idMandor = idMandor,
             daftarIdPeserta = daftarIdPeserta,

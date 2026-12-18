@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -45,6 +46,7 @@ class PenyimpanLogAutoApprove(
     private val dirBrankas: File by lazy {
         File(context.filesDir, "brankas").apply { mkdirs() }
     }
+    private val _statusLatar = MutableStateFlow(apakahLatarAktif())
 
     init {
         scope.launch {
@@ -54,9 +56,12 @@ class PenyimpanLogAutoApprove(
 
     override fun amatiLog(): Flow<List<CatatanAutoApprove>> = _log.asStateFlow()
 
+    fun amatiStatusLatar(): StateFlow<Boolean> = _statusLatar.asStateFlow()
+
     override suspend fun segarkanDariDisk(): List<CatatanAutoApprove> = mutex.withLock {
         val hasil = withContext(Dispatchers.IO) { bacaLogInternal() }
         _log.value = hasil
+        _statusLatar.value = apakahLatarAktif()
         hasil
     }
 
@@ -98,12 +103,43 @@ class PenyimpanLogAutoApprove(
     fun aturLatarAktif(aktif: Boolean) {
         runCatching {
             val f = File(dirBrankas, "auto_approve_bg.flag")
-            if (aktif) f.writeText("1") else f.delete()
+            if (aktif) {
+                f.writeText("1")
+            } else {
+                f.delete()
+                File(dirBrankas, NAMA_FILE_DIPANTAU).delete()
+            }
         }
+        _statusLatar.value = aktif
     }
 
     fun apakahLatarAktif(): Boolean =
         File(dirBrankas, "auto_approve_bg.flag").exists()
+
+    fun simpanDaftarAkunDipantau(ids: Set<String>) {
+        runCatching {
+            val berkas = File(dirBrankas, NAMA_FILE_DIPANTAU)
+            if (ids.isEmpty()) {
+                berkas.delete()
+                return@runCatching
+            }
+            val tmp = File(dirBrankas, "$NAMA_FILE_DIPANTAU.tmp")
+            tmp.writeText(ids.joinToString("\n"))
+            if (!tmp.renameTo(berkas)) {
+                berkas.writeText(ids.joinToString("\n"))
+                tmp.delete()
+            }
+        }
+    }
+
+    fun apakahAkunDipantau(idAkun: String): Boolean {
+        if (!apakahLatarAktif()) return false
+        val berkas = File(dirBrankas, NAMA_FILE_DIPANTAU)
+        if (!berkas.exists()) return false
+        return runCatching {
+            berkas.readLines().any { it.trim() == idAkun }
+        }.getOrDefault(false)
+    }
 
     private fun bacaLogInternal(): List<CatatanAutoApprove> {
         val berkas = File(dirBrankas, NAMA_FILE_LOG)
@@ -153,6 +189,7 @@ class PenyimpanLogAutoApprove(
 
     companion object {
         private const val NAMA_FILE_LOG = "log_auto_approve.json"
+        private const val NAMA_FILE_DIPANTAU = "auto_approve_watched.txt"
         private const val MAKS_ENTRI_LOG = 50
     }
 }

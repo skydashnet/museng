@@ -92,7 +92,7 @@ abstract class LayananSesiHeadlessMuse : Service() {
         if (pakaiProxy) {
             PembantuWebViewMuse.terapkanLingkunganUsSebelumWebView()
         }
-        if (!PembantuWebViewMuse.pastikanDataDirectorySuffix(idAkun)) {
+        if (!PembantuWebViewMuse.pastikanDataDirectorySuffix(applicationContext, idAkun)) {
             Log.w(PembantuWebViewMuse.TAG_WEB_DIAG, "Headless slot menolak suffix berbeda untuk $idAkun")
             kirimSiaranSelesaiSinkron(idAkun, false)
             stopSelf()
@@ -117,7 +117,7 @@ abstract class LayananSesiHeadlessMuse : Service() {
         if (pakaiProxy) {
             PembantuWebViewMuse.terapkanLingkunganUsSebelumWebView()
         }
-        if (!PembantuWebViewMuse.pastikanDataDirectorySuffix(idAkun)) {
+        if (!PembantuWebViewMuse.pastikanDataDirectorySuffix(applicationContext, idAkun)) {
             kirimSiaranHasilChatKantor(reqId, idAkun, false, "", "Slot proses sedang dipakai akun lain.")
             return
         }
@@ -139,6 +139,7 @@ abstract class LayananSesiHeadlessMuse : Service() {
                 return@launch
             }
 
+            PenjagaProsesWebView.layananHeadlessAktif = true
             PenjagaProsesWebView.pendengarChatKantor = { cbReqId, ok, teks, galat ->
                 permintaanChatAktif.remove(cbReqId)?.invoke(ok, teks, galat)
             }
@@ -292,6 +293,7 @@ abstract class LayananSesiHeadlessMuse : Service() {
 
     private fun mulaiPantauAutoApprove(idAkun: String) {
         if (jobAutoApprove?.isActive == true) return
+        PenjagaProsesWebView.layananHeadlessAktif = true
         jobAutoApprove = scope.launch {
             val wadah = (application as MuseApplication).wadah
             var akun = (wadah.gudangAkunLokal.ambilAkun(idAkun) as? Hasil.Sukses)?.data
@@ -345,74 +347,81 @@ abstract class LayananSesiHeadlessMuse : Service() {
         proxySiap = selesaiProxy.await()
         if (!proxySiap && akun.proxy.aktif) return false
 
-        val wv = WebView(applicationContext).apply {
-            CookieManager.getInstance().setAcceptCookie(true)
-            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-            settings.apply {
-                javaScriptEnabled = true
-                domStorageEnabled = true
-                @Suppress("DEPRECATION")
-                databaseEnabled = true
-                @Suppress("DEPRECATION")
-                setGeolocationEnabled(false)
-                allowFileAccess = false
-                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                useWideViewPort = true
-                loadWithOverviewMode = true
-                mediaPlaybackRequiresUserGesture = false
-                userAgentString = if (akun.modePeramban == ModePeramban.MOBILE) {
-                    KonstantaMuse.bersihkanUserAgentWebView(WebSettings.getDefaultUserAgent(applicationContext))
-                } else {
-                    KonstantaMuse.USER_AGENT_DESKTOP
-                }
-            }
-
-            PembantuWebViewMuse.terapkanSkripDokumenAwalMuse(applicationContext, this, akun.modeAutoApprove)
-            if (akun.proxy.aktif) {
-                PembantuWebViewMuse.terapkanSkripAntiBocorProxy(this)
-            }
-            addJavascriptInterface(JembatanHeadless(akun), "MuseUnduhBridge")
-            webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView?, url: String?) {
-                    CookieManager.getInstance().flush()
-                    if (PemilihMimeWeb.apakahOriginMuseDipercaya(url)) {
-                        view?.evaluateJavascript(PembantuWebViewMuse.SKRIP_EKSTRAK_RESOURCE, null)
-                        view?.evaluateJavascript(
-                            PembantuWebViewMuse.muatSkripAutoApprove(applicationContext, akun.modeAutoApprove),
-                            null,
-                        )
-                    }
-                }
-
-                override fun onReceivedHttpAuthRequest(
-                    view: WebView?,
-                    handler: HttpAuthHandler?,
-                    host: String?,
-                    realm: String?,
-                ) {
-                    if (PembantuWebViewMuse.cocokHostProxy(host, akun.proxy)) {
-                        handler?.proceed(akun.proxy.namaPengguna, akun.proxy.kataSandi)
+        val wv = runCatching {
+            WebView(applicationContext).apply {
+                CookieManager.getInstance().setAcceptCookie(true)
+                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                settings.apply {
+                    javaScriptEnabled = true
+                    domStorageEnabled = true
+                    @Suppress("DEPRECATION")
+                    databaseEnabled = true
+                    @Suppress("DEPRECATION")
+                    setGeolocationEnabled(false)
+                    allowFileAccess = false
+                    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    useWideViewPort = true
+                    loadWithOverviewMode = true
+                    mediaPlaybackRequiresUserGesture = false
+                    userAgentString = if (akun.modePeramban == ModePeramban.MOBILE) {
+                        KonstantaMuse.bersihkanUserAgentWebView(WebSettings.getDefaultUserAgent(applicationContext))
                     } else {
-                        super.onReceivedHttpAuthRequest(view, handler, host, realm)
+                        KonstantaMuse.USER_AGENT_DESKTOP
                     }
                 }
 
-                override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
-                    webViewHeadless = null
-                    runCatching { view?.destroy() }
-                    return true
+                PembantuWebViewMuse.terapkanSkripDokumenAwalMuse(applicationContext, this, akun.modeAutoApprove)
+                if (akun.proxy.aktif) {
+                    PembantuWebViewMuse.terapkanSkripAntiBocorProxy(this)
+                }
+                addJavascriptInterface(JembatanHeadless(akun), "MuseUnduhBridge")
+                webViewClient = object : WebViewClient() {
+                    override fun onPageFinished(view: WebView?, url: String?) {
+                        CookieManager.getInstance().flush()
+                        if (PemilihMimeWeb.apakahOriginMuseDipercaya(url)) {
+                            view?.evaluateJavascript(PembantuWebViewMuse.SKRIP_EKSTRAK_RESOURCE, null)
+                            view?.evaluateJavascript(
+                                PembantuWebViewMuse.muatSkripAutoApprove(applicationContext, akun.modeAutoApprove),
+                                null,
+                            )
+                        }
+                    }
+
+                    override fun onReceivedHttpAuthRequest(
+                        view: WebView?,
+                        handler: HttpAuthHandler?,
+                        host: String?,
+                        realm: String?,
+                    ) {
+                        if (PembantuWebViewMuse.cocokHostProxy(host, akun.proxy)) {
+                            handler?.proceed(akun.proxy.namaPengguna, akun.proxy.kataSandi)
+                        } else {
+                            super.onReceivedHttpAuthRequest(view, handler, host, realm)
+                        }
+                    }
+
+                    override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                        webViewHeadless = null
+                        runCatching { view?.destroy() }
+                        return true
+                    }
+                }
+                measure(
+                    View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
+                )
+                layout(0, 0, 1080, 1920)
+                if (akun.proxy.aktif) {
+                    loadUrl(akun.urlAwal, mapOf("Accept-Language" to "en-US,en;q=0.9"))
+                } else {
+                    loadUrl(akun.urlAwal)
                 }
             }
-            measure(
-                View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
-            )
-            layout(0, 0, 1080, 1920)
-            if (akun.proxy.aktif) {
-                loadUrl(akun.urlAwal, mapOf("Accept-Language" to "en-US,en;q=0.9"))
-            } else {
-                loadUrl(akun.urlAwal)
-            }
+        }.getOrElse { galat ->
+            Log.w(PembantuWebViewMuse.TAG_WEB_DIAG, "Gagal inisialisasi WebView headless ${akun.id}: ${galat.message}")
+            webViewHeadless = null
+            PenjagaProsesWebView.layananHeadlessAktif = false
+            return false
         }
         webViewHeadless = wv
         return hasilProxy || !akun.proxy.aktif
@@ -427,6 +436,7 @@ abstract class LayananSesiHeadlessMuse : Service() {
         jobSinkron?.cancel()
         jobChatKantor?.cancel()
         jobAutoApprove?.cancel()
+        PenjagaProsesWebView.layananHeadlessAktif = false
         permintaanChatAktif.clear()
         PenjagaProsesWebView.pendengarChatKantor = null
         webViewHeadless?.let { wv ->

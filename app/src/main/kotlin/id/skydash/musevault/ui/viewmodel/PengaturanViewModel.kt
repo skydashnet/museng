@@ -51,6 +51,18 @@ class PengaturanViewModel(
         }
     }
 
+    fun ubahNamaPemberiMisi(nama: String) {
+        viewModelScope.launch {
+            when (val hasil = wadah.kelolaPengaturan.ubahNamaPemberiMisi(nama)) {
+                is Hasil.Sukses -> {
+                    val bersih = nama.trim().replace(Regex("\\s+"), " ").take(32)
+                    _efek.emit("Nama Boss kantor disimpan: $bersih")
+                }
+                is Hasil.Gagal -> _efek.emit(hasil.kesalahan.pesan)
+            }
+        }
+    }
+
     fun aturPin(pin: String) {
         viewModelScope.launch {
             when (val hasil = wadah.kelolaPengaturan.aturPin(pin)) {

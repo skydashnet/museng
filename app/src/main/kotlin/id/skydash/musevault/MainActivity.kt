@@ -1,5 +1,6 @@
 package id.skydash.musevault
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -25,7 +26,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import id.skydash.musevault.domain.model.ModeAutoApprove
+import id.skydash.musevault.sesi.LayananPenjagaAutoApprove
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -53,6 +59,7 @@ import id.skydash.musevault.ui.viewmodel.KantorViewModel
 import id.skydash.musevault.ui.viewmodel.MonitorViewModel
 import id.skydash.musevault.ui.viewmodel.PembaruanViewModel
 import id.skydash.musevault.ui.viewmodel.PengaturanViewModel
+import id.skydash.musevault.widget.WidgetMuseKantorProvider
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
@@ -75,19 +82,57 @@ data object RutePengaturan
 data class RuteFormulirAkun(val idAkun: String? = null)
 
 class MainActivity : ComponentActivity() {
+    private val tabTujuanWidget = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        tabTujuanWidget.value = intent?.getStringExtra(WidgetMuseKantorProvider.EXTRA_TAB_TUJUAN)
         val wadah = (application as MuseApplication).wadah
 
         setContent {
-            AplikasiMuseVault(wadah = wadah)
+            AplikasiMuseVault(
+                wadah = wadah,
+                tabTujuan = tabTujuanWidget.value,
+                saatKonsumsiTabTujuan = { tabTujuanWidget.value = null },
+            )
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        tabTujuanWidget.value = intent.getStringExtra(WidgetMuseKantorProvider.EXTRA_TAB_TUJUAN)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val wadah = (application as MuseApplication).wadah
+        lifecycleScope.launch(Dispatchers.IO) {
+            val flagAktif = wadah.penyimpanLogAutoApprove.apakahLatarAktif()
+            if (!flagAktif || LayananPenjagaAutoApprove.apakahSedangBerjalan(this@MainActivity)) return@launch
+            val semua = (wadah.gudangAkunLokal.ambilSemuaAkun() as? Hasil.Sukses)?.data.orEmpty()
+            val adaKandidat = semua.any { it.modeAutoApprove != ModeAutoApprove.MATI }
+            if (adaKandidat) {
+                withContext(Dispatchers.Main) {
+                    runCatching { LayananPenjagaAutoApprove.mulai(applicationContext) }
+                }
+            }
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        WidgetMuseKantorProvider.perbaruiSemuaWidget(this)
     }
 }
 
 @Composable
-private fun AplikasiMuseVault(wadah: WadahAplikasi) {
+private fun AplikasiMuseVault(
+    wadah: WadahAplikasi,
+    tabTujuan: String? = null,
+    saatKonsumsiTabTujuan: () -> Unit = {},
+) {
     val pengaturan by wadah.kelolaPengaturan.amati().collectAsStateWithLifecycle(
         initialValue = PengaturanAplikasi(),
     )
@@ -149,6 +194,22 @@ private fun AplikasiMuseVault(wadah: WadahAplikasi) {
 
             LaunchedEffect(Unit) {
                 pembaruanVm.periksaOtomatisSekali()
+            }
+
+            LaunchedEffect(tabTujuan) {
+                val targetRute: Any? = when (tabTujuan) {
+                    WidgetMuseKantorProvider.TAB_KANTOR -> RuteKantor
+                    WidgetMuseKantorProvider.TAB_BERANDA -> RuteBeranda
+                    else -> null
+                }
+                if (targetRute != null) {
+                    navController.navigate(targetRute) {
+                        popUpTo(RuteBeranda) { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                    saatKonsumsiTabTujuan()
+                }
             }
 
             Scaffold(

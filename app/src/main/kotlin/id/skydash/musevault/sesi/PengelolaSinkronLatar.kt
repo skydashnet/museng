@@ -15,6 +15,7 @@ import id.skydash.musevault.data.sesi.PelacakProsesSesi
 import id.skydash.musevault.data.telemetri.PenyimpanLogAutoApprove
 import id.skydash.musevault.data.telemetri.PenyimpanResourceMuse
 import id.skydash.musevault.domain.model.AkunMuse
+import id.skydash.musevault.widget.WidgetMuseKantorProvider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -98,7 +99,9 @@ class PengelolaSinkronLatar(
                                 val sudahTerbukaSebelumnya = sesiSebelum.containsKey(akun.id)
                                 val ok = sinkronSatuAkun(akun, tungguMap)
                                 penyimpanResourceMuse.segarkanDariDisk()
-                                if (!sudahTerbukaSebelumnya && !LayananPenjagaAutoApprove.sedangBerjalanUntuk(akun.id)) {
+                                val dipantauAutoApprove = penyimpanLogAutoApprove.apakahAkunDipantau(akun.id) ||
+                                    LayananPenjagaAutoApprove.sedangBerjalanUntuk(akun.id)
+                                if (!sudahTerbukaSebelumnya && !dipantauAutoApprove) {
                                     pelacakProsesSesi.tidurkanSesiAkun(akun.id)
                                 }
                                 ok
@@ -113,6 +116,7 @@ class PengelolaSinkronLatar(
                 pelacakProsesSesi.segarkanStatusProses()
                 penyimpanResourceMuse.segarkanDariDisk()
                 penyimpanLogAutoApprove.segarkanDariDisk()
+                WidgetMuseKantorProvider.perbaruiSemuaWidget(context)
             }
         } finally {
             _sedangSinkronSemua.value = false

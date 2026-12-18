@@ -27,6 +27,7 @@ interface GudangAkun {
 interface PengelolaPengaturan {
     fun amatiPengaturan(): Flow<PengaturanAplikasi>
     suspend fun ubahModeTema(modeTema: ModeTema): Hasil<Unit>
+    suspend fun ubahNamaPemberiMisi(nama: String): Hasil<Unit>
     suspend fun aturPinBaru(pin: String): Hasil<Unit>
     suspend fun verifikasiPin(pin: String): Hasil<Boolean>
     suspend fun hapusPin(): Hasil<Unit>

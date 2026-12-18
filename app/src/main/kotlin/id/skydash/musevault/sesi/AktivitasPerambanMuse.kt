@@ -225,7 +225,7 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
         }
 
         // WebView.setDataDirectorySuffix harus dipanggil tepat satu kali per proses sebelum instance WebView pertama dibuat.
-        if (!PembantuWebViewMuse.pastikanDataDirectorySuffix(idAkun)) {
+        if (!PembantuWebViewMuse.pastikanDataDirectorySuffix(applicationContext, idAkun)) {
             super.onCreate(savedInstanceState)
             restartProsesUntukAkun(idAkun, indeksSlot, pakaiProxy)
             return
@@ -398,6 +398,9 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                         sedangPakaiRelayLokal = pakaiRelay
                         proxySiap = siap
                         pesanProxy = info
+                        if (!siap) {
+                            pesanKesalahan = info ?: "Gagal mengaktifkan proxy akun."
+                        }
                     }
                     statusMuatData = false
                 }
@@ -485,10 +488,19 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                                     color = token.merahTeks,
                                 )
                                 Spacer(modifier = Modifier.height(14.dp))
-                                TombolUtamaMuse(
-                                    teks = "Kembali ke Brankas",
-                                    saatKlik = ::kembaliKeBrankas,
-                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    id.skydash.musevault.designsystem.TombolSekunderMuse(
+                                        teks = "Coba Lagi",
+                                        saatKlik = {
+                                            pesanKesalahan = null
+                                            pemicuSegarkanSesi++
+                                        },
+                                    )
+                                    TombolUtamaMuse(
+                                        teks = "Kembali ke Brankas",
+                                        saatKlik = ::kembaliKeBrankas,
+                                    )
+                                }
                             }
                         }
                     }
@@ -499,74 +511,94 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
                             AndroidView(
                                 modifier = Modifier.fillMaxSize(),
                                 factory = { ctx ->
-                                    buatWebViewTerisolasi(
-                                        konteks = ctx,
-                                        akun = akun,
-                                        awalDesktop = modeDesktop,
-                                        saatProgress = { p ->
-                                            progressHalaman = p
-                                            sedangMemuatHalaman = p in 1..99
-                                        },
-                                        saatPopupOAuth = { popupView ->
-                                            webViewPopup = popupView
-                                            tampilPopupOAuth = true
-                                        },
-                                        saatTutupPopupOAuth = {
-                                            tampilPopupOAuth = false
-                                            webViewPopup?.destroy()
-                                            webViewPopup = null
-                                        },
-                                        saatRendererMati = {
-                                            Toast.makeText(
-                                                this@AktivitasPerambanMuse,
-                                                "Proses WebView dimuat ulang otomatis.",
-                                                Toast.LENGTH_SHORT,
-                                            ).show()
-                                            kunciUlangRenderer++
-                                        },
-                                        saatGagalProxyUtama = { urlGagal, ringkasanError ->
-                                            if (akun.proxy.aktif &&
-                                                akun.proxy.jenis == JenisProxy.HTTP &&
-                                                sedangPakaiRelayLokal &&
-                                                !sudahFallbackProxyLangsung
-                                            ) {
-                                                sudahFallbackProxyLangsung = true
-                                                scope.launch {
-                                                    PembantuWebViewMuse.terapkanProxyLangsungHttp(akun.proxy) { info ->
-                                                        sedangPakaiRelayLokal = false
-                                                        pesanProxy = info
-                                                        val target = urlGagal ?: akun.urlAwal
-                                                        webViewUtama?.loadUrl(
-                                                            target,
-                                                            mapOf("Accept-Language" to "en-US,en;q=0.9"),
-                                                        )
-                                                    }
-                                                }
-                                            } else {
-                                                val detailRelay = PenjagaProsesWebView.jembatanProxyAktif?.kesalahanTerakhir
-                                                val infoTambahan = if (detailRelay.isNullOrBlank()) {
-                                                    ringkasanError
-                                                } else {
-                                                    "$ringkasanError ($detailRelay)"
-                                                }
+                                    try {
+                                        buatWebViewTerisolasi(
+                                            konteks = ctx,
+                                            akun = akun,
+                                            awalDesktop = modeDesktop,
+                                            saatProgress = { p ->
+                                                progressHalaman = p
+                                                sedangMemuatHalaman = p in 1..99
+                                            },
+                                            saatPopupOAuth = { popupView ->
+                                                webViewPopup = popupView
+                                                tampilPopupOAuth = true
+                                            },
+                                            saatTutupPopupOAuth = {
+                                                tampilPopupOAuth = false
+                                                webViewPopup?.destroy()
+                                                webViewPopup = null
+                                            },
+                                            saatRendererMati = {
                                                 Toast.makeText(
                                                     this@AktivitasPerambanMuse,
-                                                    "Koneksi proxy gagal: $infoTambahan",
-                                                    Toast.LENGTH_LONG,
+                                                    "Proses WebView dimuat ulang otomatis.",
+                                                    Toast.LENGTH_SHORT,
                                                 ).show()
+                                                kunciUlangRenderer++
+                                            },
+                                            saatGagalProxyUtama = { urlGagal, ringkasanError ->
+                                                if (akun.proxy.aktif &&
+                                                    akun.proxy.jenis == JenisProxy.HTTP &&
+                                                    sedangPakaiRelayLokal &&
+                                                    !sudahFallbackProxyLangsung
+                                                ) {
+                                                    sudahFallbackProxyLangsung = true
+                                                    scope.launch {
+                                                        PembantuWebViewMuse.terapkanProxyLangsungHttp(akun.proxy) { info ->
+                                                            sedangPakaiRelayLokal = false
+                                                            pesanProxy = info
+                                                            val target = urlGagal ?: akun.urlAwal
+                                                            webViewUtama?.loadUrl(
+                                                                target,
+                                                                mapOf("Accept-Language" to "en-US,en;q=0.9"),
+                                                            )
+                                                        }
+                                                    }
+                                                } else {
+                                                    val detailRelay = PenjagaProsesWebView.jembatanProxyAktif?.kesalahanTerakhir
+                                                    val infoTambahan = if (detailRelay.isNullOrBlank()) {
+                                                        ringkasanError
+                                                    } else {
+                                                        "$ringkasanError ($detailRelay)"
+                                                    }
+                                                    Toast.makeText(
+                                                        this@AktivitasPerambanMuse,
+                                                        "Koneksi proxy gagal: $infoTambahan",
+                                                        Toast.LENGTH_LONG,
+                                                    ).show()
+                                                }
+                                            },
+                                        ).also { wv ->
+                                            webViewUtama = wv
+                                            PenjagaProsesWebView.webViewVisual = WeakReference(wv)
+                                            if (akun.proxy.aktif) {
+                                                wv.loadUrl(akun.urlAwal, mapOf("Accept-Language" to "en-US,en;q=0.9"))
+                                            } else {
+                                                wv.loadUrl(akun.urlAwal)
                                             }
-                                        },
-                                    ).also { wv ->
-                                        webViewUtama = wv
-                                        PenjagaProsesWebView.webViewVisual = WeakReference(wv)
-                                        if (akun.proxy.aktif) {
-                                            wv.loadUrl(akun.urlAwal, mapOf("Accept-Language" to "en-US,en;q=0.9"))
-                                        } else {
-                                            wv.loadUrl(akun.urlAwal)
                                         }
+                                    } catch (galatWeb: Throwable) {
+                                        val pesanAsli = galatWeb.message.orEmpty()
+                                        val slotPemilik = Regex("sesi_(\\d+)")
+                                            .find(pesanAsli)
+                                            ?.groupValues
+                                            ?.getOrNull(1)
+                                            ?.toIntOrNull()
+                                        if (slotPemilik != null && slotPemilik != indeksSlot) {
+                                            runOnUiThread {
+                                                wadah.peluncurSesi.bukaLangsungDiSlot(idAkun, slotPemilik, akun.proxy.aktif)
+                                                finishAndRemoveTask()
+                                                Process.killProcess(Process.myPid())
+                                            }
+                                        } else {
+                                            pesanKesalahan = "WebView gagal dimuat (${pesanAsli.take(72)}). Silakan Coba Lagi."
+                                        }
+                                        android.view.View(ctx)
                                     }
                                 },
-                                update = { wv ->
+                                update = { view ->
+                                    val wv = view as? WebView ?: return@AndroidView
                                     val uaTarget = if (modeDesktop) {
                                         KonstantaMuse.USER_AGENT_DESKTOP
                                     } else {
@@ -1455,8 +1487,10 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
 
     override fun onDestroy() {
         PenjagaProsesWebView.webViewVisual = null
-        PenjagaProsesWebView.jembatanProxyAktif?.hentikan()
-        PenjagaProsesWebView.jembatanProxyAktif = null
+        if (!PenjagaProsesWebView.layananHeadlessAktif) {
+            PenjagaProsesWebView.jembatanProxyAktif?.hentikan()
+            PenjagaProsesWebView.jembatanProxyAktif = null
+        }
         izinWebTertunda?.deny()
         izinWebTertunda = null
         webViewPopup?.destroy()
