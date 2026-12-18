@@ -1,5 +1,6 @@
 *.iml
 .gradle/
+.kotlin/
 .idea/
 local.properties
 keystore.properties
@@ -7,6 +8,7 @@ keystore.properties
 *.keystore
 build/
 **/build/
+linux/target/
 .DS_Store
 captures/
 .cxx/

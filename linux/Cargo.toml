@@ -1,0 +1,21 @@
+[package]
+name = "skymuse-management"
+version = "0.1.0"
+edition = "2024"
+description = "SkyMuse Management Desktop Linux Native"
+
+[dependencies]
+gtk = { package = "gtk4", version = "0.11", features = ["v4_16"] }
+webkit6 = { version = "0.6", features = ["v2_46"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+aes-gcm = "0.10"
+pbkdf2 = { version = "0.12", features = ["simple"] }
+hmac = "0.12"
+sha2 = "0.10"
+base64 = "0.22"
+rand = "0.8"
+uuid = { version = "1.11", features = ["v4"] }
+chrono = { version = "0.4", features = ["clock"] }
+ureq = { version = "2.12", features = ["json", "socks-proxy"] }
+regex = "1.11"
