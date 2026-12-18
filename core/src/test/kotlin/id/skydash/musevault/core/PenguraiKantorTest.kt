@@ -115,4 +115,24 @@ class PenguraiKantorTest {
         assertTrue(promptKoordinasi.contains("@Kakashi"))
         assertTrue(promptKoordinasi.contains("Audit Keamanan"))
     }
+
+    @Test
+    fun bangunPromptLanjutanBoss_memuatPesanTerbaruDanTranskripSebelumnya() {
+        val promptLanjutan = PenguraiKantor.bangunPromptLanjutanBoss(
+            briefAwal = "Riset topik skydashnet",
+            pesanLanjutanBoss = "Coba cek juga akun GitHub SKYACS miliknya",
+            transkripSebelumnya = listOf(
+                TranskripRingkas("Kakashi", "Eksekutor", 1, "Menemukan repo skydashnet."),
+            ),
+            pesertaSekarang = daftarPekerja[1],
+            namaBoss = "Boss Skydash",
+            ronde = 2,
+            adalahMandor = false,
+            rekanTim = daftarPekerja,
+        )
+        assertTrue(promptLanjutan.contains("LANJUTAN CHAT RAPAT RONDE 2"))
+        assertTrue(promptLanjutan.contains("Boss Skydash"))
+        assertTrue(promptLanjutan.contains("SKYACS"))
+        assertTrue(promptLanjutan.contains("Menemukan repo skydashnet."))
+    }
 }

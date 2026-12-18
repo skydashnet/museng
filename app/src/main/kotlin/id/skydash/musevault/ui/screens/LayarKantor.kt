@@ -23,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Check
@@ -124,6 +125,9 @@ fun LayarKantor(
         saatPulihkanSkill = viewModel::pulihkanSkillBawaan,
         saatMulai = viewModel::mulaiMisi,
         saatHentikan = viewModel::hentikanMisi,
+        saatUbahBalasan = viewModel::ubahBalasanRapat,
+        saatPilihTargetBalasan = viewModel::aturBalasanHanyaMandor,
+        saatKirimBalasan = viewModel::kirimBalasanRapat,
         saatPilihRiwayat = viewModel::pilihMisiRiwayat,
         saatHapusRiwayat = viewModel::hapusMisiRiwayat,
         saatTampilkanPesan = saatTampilkanPesan,
@@ -149,6 +153,9 @@ private fun KontenKantor(
     saatPulihkanSkill: () -> Unit,
     saatMulai: () -> Unit,
     saatHentikan: () -> Unit,
+    saatUbahBalasan: (String) -> Unit,
+    saatPilihTargetBalasan: (Boolean) -> Unit,
+    saatKirimBalasan: () -> Unit,
     saatPilihRiwayat: (MisiKantor) -> Unit,
     saatHapusRiwayat: (String) -> Unit,
     saatTampilkanPesan: (String) -> Unit,
@@ -400,6 +407,11 @@ private fun KontenKantor(
                 misi = misi,
                 petaAkun = state.daftarAkun.associateBy { it.id },
                 petaResource = state.petaResource,
+                balasanTeks = state.balasanRapat,
+                hanyaMandor = state.balasanHanyaMandor,
+                saatUbahBalasan = saatUbahBalasan,
+                saatPilihTargetBalasan = saatPilihTargetBalasan,
+                saatKirimBalasan = saatKirimBalasan,
                 saatSalinTeks = { teks ->
                     clipboard.setText(AnnotatedString(teks))
                     saatTampilkanPesan("Teks hasil disalin ke clipboard.")
@@ -753,6 +765,11 @@ private fun SeksiPapanDiskusi(
     misi: MisiKantor,
     petaAkun: Map<String, AkunMuse>,
     petaResource: Map<String, InfoResourceMuse>,
+    balasanTeks: String,
+    hanyaMandor: Boolean,
+    saatUbahBalasan: (String) -> Unit,
+    saatPilihTargetBalasan: (Boolean) -> Unit,
+    saatKirimBalasan: () -> Unit,
     saatSalinTeks: (String) -> Unit,
 ) {
     val token = LocalTokenMuse.current
@@ -893,6 +910,7 @@ private fun SeksiPapanDiskusi(
 
             KartuPesanKantor(
                 pesan = pesan,
+                adalahLanjutanBoss = indeks > 0 && pesan.pengirimId == "boss",
                 akun = petaAkun[pesan.pengirimId],
                 resource = petaResource[pesan.pengirimId],
                 adalahMandor = pesan.pengirimId == misi.idMandor,
@@ -900,6 +918,92 @@ private fun SeksiPapanDiskusi(
                 saatSalin = { saatSalinTeks(pesan.isi) },
             )
         }
+
+        KartuBalasChatRapat(
+            sedangBerjalan = misi.status == StatusMisiKantor.BERJALAN,
+            teks = balasanTeks,
+            hanyaMandor = hanyaMandor,
+            saatUbahTeks = saatUbahBalasan,
+            saatPilihTarget = saatPilihTargetBalasan,
+            saatKirim = saatKirimBalasan,
+        )
+    }
+}
+
+@Composable
+private fun KartuBalasChatRapat(
+    sedangBerjalan: Boolean,
+    teks: String,
+    hanyaMandor: Boolean,
+    saatUbahTeks: (String) -> Unit,
+    saatPilihTarget: (Boolean) -> Unit,
+    saatKirim: () -> Unit,
+) {
+    val token = LocalTokenMuse.current
+    val bentukInput = ingatBentukKoma(potongKananAtas = 10.dp, potongKiriBawah = 10.dp, potongSudutLain = 0.dp)
+    KartuPermukaan(jarakDalam = PaddingValues(14.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = if (sedangBerjalan) "Sisipkan Chat ke Rapat" else "Lanjut Chat di Rapat Ini",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
+                color = token.teksUtama,
+            )
+            if (!sedangBerjalan) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PilihanAngkaKecil(
+                        teks = "Semua Tim",
+                        terpilih = !hanyaMandor,
+                        aktif = true,
+                        saatKlik = { saatPilihTarget(false) },
+                    )
+                    PilihanAngkaKecil(
+                        teks = "Mandor Saja",
+                        terpilih = hanyaMandor,
+                        aktif = true,
+                        saatKlik = { saatPilihTarget(true) },
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        OutlinedTextField(
+            value = teks,
+            onValueChange = saatUbahTeks,
+            modifier = Modifier.fillMaxWidth(),
+            minLines = 2,
+            maxLines = 4,
+            shape = bentukInput,
+            placeholder = {
+                Text(
+                    text = if (sedangBerjalan) {
+                        "Ketik arahan tambahan agar dibaca pembicara berikutnya..."
+                    } else {
+                        "Tanya lanjutan, koreksi, atau minta detail tambahan tanpa mulai rapat baru..."
+                    },
+                    color = token.teksSekunder,
+                )
+            },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = token.kartuSekunder,
+                unfocusedContainerColor = token.kartuSekunder,
+                focusedBorderColor = token.aksenUtama,
+                unfocusedBorderColor = token.tintaPanel,
+                focusedTextColor = token.teksUtama,
+                unfocusedTextColor = token.teksUtama,
+            ),
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        TombolUtamaMuse(
+            teks = if (sedangBerjalan) "Kirim Sisipan ke Rapat" else "Kirim Chat Lanjutan",
+            ikon = Icons.AutoMirrored.Rounded.Send,
+            aktif = teks.isNotBlank(),
+            saatKlik = saatKirim,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
@@ -939,6 +1043,7 @@ private fun PembatasBabakRapat(label: String) {
 @Composable
 private fun KartuPesanKantor(
     pesan: PesanKantor,
+    adalahLanjutanBoss: Boolean,
     akun: AkunMuse?,
     resource: InfoResourceMuse?,
     adalahMandor: Boolean,
@@ -1071,10 +1176,11 @@ private fun KartuPesanKantor(
                             )
                             .padding(horizontal = 8.dp, vertical = 3.dp),
                     ) {
-                        val labelTipe = if (pesan.ronde > 0 && pesan.tipe == TipePesanKantor.DISKUSI) {
-                            "R${pesan.ronde} • ${pesan.tipe.label.uppercase()}"
-                        } else {
-                            pesan.tipe.label.uppercase()
+                        val labelTipe = when {
+                            adalahLanjutanBoss -> "LANJUTAN BOSS"
+                            pesan.ronde > 0 && pesan.tipe == TipePesanKantor.DISKUSI ->
+                                "R${pesan.ronde} • ${pesan.tipe.label.uppercase()}"
+                            else -> pesan.tipe.label.uppercase()
                         }
                         Text(
                             text = labelTipe,

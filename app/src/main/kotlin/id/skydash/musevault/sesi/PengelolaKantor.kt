@@ -52,6 +52,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 
 class PengelolaKantor(
     private val context: Context,
@@ -84,6 +85,7 @@ class PengelolaKantor(
     private val ikatanSlot = linkedMapOf<String, IkatanSlotKantor>()
     private val akunDibukaKantor = mutableSetOf<String>()
     private var sesiSebelumMisi: Set<String> = emptySet()
+    private val pesanSisipanBoss = ConcurrentLinkedQueue<PesanKantor>()
 
     fun amatiSemuaMisi(): Flow<List<MisiKantor>> = penyimpanKantor.amatiSemuaMisi()
 
@@ -232,8 +234,107 @@ class PengelolaKantor(
         WidgetMuseKantorProvider.perbaruiSemuaWidget(context)
     }
 
-    private suspend fun jalankanSiklusMisi(
+    suspend fun kirimBalasanRapat(
+        teks: String,
+        hanyaMandor: Boolean = false,
+        petaPeranOverride: Map<String, PeranKantor> = emptyMap(),
+    ): Hasil<Boolean> = mutexMisi.withLock {
+        val teksBersih = teks.trim()
+        if (teksBersih.isBlank()) {
+            return Hasil.Gagal(KesalahanAplikasi.Validasi("Tulis pesan lanjutan rapat terlebih dahulu."))
+        }
+        val misiSekarang = _misiAktif.value
+            ?: return Hasil.Gagal(KesalahanAplikasi.Validasi("Belum ada rapat aktif untuk dibalas."))
+
+        val namaBoss = runCatching {
+            gudangAkunLokal.amatiPengaturan().first().namaPemberiMisi.trim().ifBlank { "Boss" }
+        }.getOrDefault("Boss")
+        val rondeMaks = misiSekarang.daftarPesan.maxOfOrNull { it.ronde } ?: 0
+        val sedangBerjalan = misiSekarang.status == StatusMisiKantor.BERJALAN
+        val rondePesan = if (sedangBerjalan) rondeMaks.coerceAtLeast(1) else (rondeMaks + 1).coerceAtLeast(1)
+
+        val pesanBoss = PesanKantor(
+            id = UUID.randomUUID().toString(),
+            idMisi = misiSekarang.id,
+            pengirimId = "boss",
+            pengirimAlias = namaBoss,
+            peran = PeranKantor.UMUM,
+            isi = teksBersih,
+            ronde = rondePesan,
+            tipe = TipePesanKantor.BRIEF_BOSS,
+            waktuMillis = System.currentTimeMillis(),
+        )
+
+        if (sedangBerjalan) {
+            val diperbarui = misiSekarang.copy(
+                daftarPesan = misiSekarang.daftarPesan + pesanBoss,
+            )
+            _misiAktif.value = diperbarui
+            penyimpanKantor.simpanMisi(diperbarui)
+            pesanSisipanBoss.offer(pesanBoss)
+            return Hasil.Sukses(true)
+        }
+
+        val semuaAkun = (gudangAkunLokal.ambilSemuaAkun() as? Hasil.Sukses)?.data.orEmpty()
+        val petaAkun = semuaAkun.associateBy { it.id }
+        val mandorAkun = petaAkun[misiSekarang.idMandor] ?: semuaAkun.firstOrNull()
+            ?: return Hasil.Gagal(KesalahanAplikasi.Validasi("Akun Mandor rapat ini sudah tidak ada di brankas."))
+
+        val pesertaAkun = misiSekarang.daftarIdPeserta
+            .distinct()
+            .mapNotNull { petaAkun[it] }
+            .ifEmpty { listOf(mandorAkun) }
+
+        val skillAktif = penyimpanSkillKantor.ambilSkillAktif()
+        if (skillAktif.isEmpty()) {
+            return Hasil.Gagal(
+                KesalahanAplikasi.Validasi("Aturan wajib: aktifkan minimal 1 Skill di Skills Library sebelum lanjut chat."),
+            )
+        }
+        val daftarSkillRingkas = skillAktif.map { skill ->
+            SkillKantorRingkas(
+                id = skill.id,
+                nama = skill.nama,
+                kategori = skill.kategori,
+                aturanWajib = skill.instruksi,
+                targetPeran = skill.targetPeran,
+            )
+        }
+
+        val targetInfo = if (hanyaMandor) "${mandorAkun.alias} (Mandor)" else "${pesertaAkun.size} anggota tim"
+        val misiLanjut = misiSekarang.copy(
+            status = StatusMisiKantor.BERJALAN,
+            langkahSekarang = "$namaBoss mengirim lanjutan, menunggu $targetInfo...",
+            daftarPesan = misiSekarang.daftarPesan + pesanBoss,
+            selesaiPadaMillis = 0L,
+        )
+        _misiAktif.value = misiLanjut
+        penyimpanKantor.simpanMisi(misiLanjut)
+        LayananKantorForeground.mulai(context, "Lanjut rapat: ${misiLanjut.judul}")
+        WidgetMuseKantorProvider.perbaruiSemuaWidget(context)
+
+        jobMisiAktif = scope.launch {
+            jalankanLanjutanMisi(
+                misiAwal = misiLanjut,
+                pesanLanjutanBoss = teksBersih,
+                namaBoss = namaBoss,
+                rondeLanjutan = rondePesan,
+                hanyaMandor = hanyaMandor,
+                mandorAkun = mandorAkun,
+                pesertaAkun = pesertaAkun,
+                petaPeranOverride = petaPeranOverride,
+                daftarSkill = daftarSkillRingkas,
+            )
+        }
+        return Hasil.Sukses(false)
+    }
+
+    private suspend fun jalankanLanjutanMisi(
         misiAwal: MisiKantor,
+        pesanLanjutanBoss: String,
+        namaBoss: String,
+        rondeLanjutan: Int,
+        hanyaMandor: Boolean,
         mandorAkun: AkunMuse,
         pesertaAkun: List<AkunMuse>,
         petaPeranOverride: Map<String, PeranKantor>,
@@ -244,6 +345,7 @@ class PengelolaKantor(
         pasangReceiverHasilChat()
         sesiSebelumMisi = pelacakProsesSesi.segarkanStatusProses().keys
         akunDibukaKantor.clear()
+        pesanSisipanBoss.clear()
 
         fun infoPeserta(akun: AkunMuse): PesertaKantorInfo {
             val peran = petaPeranOverride[akun.id] ?: akun.peranKantor
@@ -276,16 +378,260 @@ class PengelolaKantor(
                 waktuMillis = System.currentTimeMillis(),
                 gagal = gagal,
             )
-            misi = misi.copy(
+            val basis = (_misiAktif.value?.takeIf { it.id == idMisi } ?: misi)
+            misi = basis.copy(
                 langkahSekarang = langkah,
-                daftarPesan = misi.daftarPesan + p,
+                daftarPesan = basis.daftarPesan + p,
             )
             _misiAktif.value = misi
             penyimpanKantor.simpanMisi(misi)
         }
 
         suspend fun perbaruiLangkah(teks: String) {
-            misi = misi.copy(langkahSekarang = teks)
+            val basis = (_misiAktif.value?.takeIf { it.id == idMisi } ?: misi)
+            misi = basis.copy(langkahSekarang = teks)
+            _misiAktif.value = misi
+            LayananKantorForeground.perbarui(context, teks)
+            WidgetMuseKantorProvider.perbaruiSemuaWidget(context)
+        }
+
+        try {
+            val infoMandor = infoPeserta(mandorAkun)
+            val semuaInfoPeserta = pesertaAkun.map { it to infoPeserta(it) }
+            val daftarInfoSemua = semuaInfoPeserta.map { it.second }
+            val batasKonkuren = Semaphore(misi.maksKonkuren)
+
+            val transkrip = misiAwal.daftarPesan
+                .filter { !it.gagal && it.isi.isNotBlank() }
+                .dropLast(1)
+                .map { item ->
+                    val peranLabel = if (item.pengirimId == "boss") "Pemberi Misi" else item.peran.label
+                    TranskripRingkas(
+                        pengirimAlias = item.pengirimAlias,
+                        peranLabel = peranLabel,
+                        ronde = item.ronde,
+                        isi = item.isi,
+                    )
+                }
+                .toMutableList()
+
+            if (hanyaMandor) {
+                perbaruiLangkah("${mandorAkun.alias} (Mandor) membalas chat lanjutan...")
+                val promptMandor = PenguraiKantor.bangunPromptLanjutanBoss(
+                    briefAwal = misi.brief,
+                    pesanLanjutanBoss = pesanLanjutanBoss,
+                    transkripSebelumnya = transkrip,
+                    pesertaSekarang = infoMandor,
+                    namaBoss = namaBoss,
+                    ronde = rondeLanjutan,
+                    adalahMandor = true,
+                    daftarSkill = daftarSkill,
+                    rekanTim = daftarInfoSemua,
+                )
+                val (sukses, balasan) = batasKonkuren.withPermit {
+                    kirimPromptKeAkun(mandorAkun, promptMandor, misi.maksKonkuren)
+                }
+                val teksBersih = PenguraiKantor.bersihkanTeksBalasan(balasan)
+                catatPesan(
+                    pengirim = mandorAkun,
+                    peran = infoMandor.peran,
+                    isi = teksBersih,
+                    ronde = rondeLanjutan,
+                    tipe = TipePesanKantor.DISKUSI,
+                    langkah = if (sukses) "${mandorAkun.alias} membalas chat lanjutan" else "${mandorAkun.alias} terkendala",
+                    gagal = !sukses,
+                )
+                val basis = (_misiAktif.value?.takeIf { it.id == idMisi } ?: misi)
+                misi = basis.copy(
+                    status = if (sukses) StatusMisiKantor.SELESAI else StatusMisiKantor.GAGAL,
+                    langkahSekarang = if (sukses) "Balasan lanjutan siap dibaca" else "Mandor gagal membalas",
+                    ringkasanAkhir = if (sukses) teksBersih else basis.ringkasanAkhir,
+                    selesaiPadaMillis = System.currentTimeMillis(),
+                )
+            } else {
+                var adaSukses = false
+                for ((akun, info) in semuaInfoPeserta) {
+                    while (true) {
+                        val sisipan = pesanSisipanBoss.poll() ?: break
+                        transkrip.add(
+                            TranskripRingkas(
+                                pengirimAlias = sisipan.pengirimAlias,
+                                peranLabel = "Pesan Tambahan Boss",
+                                ronde = sisipan.ronde,
+                                isi = sisipan.isi,
+                            ),
+                        )
+                    }
+                    perbaruiLangkah("Lanjutan R$rondeLanjutan: ${akun.alias} menanggapi...")
+                    val prompt = PenguraiKantor.bangunPromptLanjutanBoss(
+                        briefAwal = misi.brief,
+                        pesanLanjutanBoss = pesanLanjutanBoss,
+                        transkripSebelumnya = transkrip,
+                        pesertaSekarang = info,
+                        namaBoss = namaBoss,
+                        ronde = rondeLanjutan,
+                        adalahMandor = akun.id == mandorAkun.id && semuaInfoPeserta.size == 1,
+                        daftarSkill = daftarSkill,
+                        rekanTim = daftarInfoSemua,
+                    )
+                    val (sukses, balasan) = batasKonkuren.withPermit {
+                        kirimPromptKeAkun(akun, prompt, misi.maksKonkuren)
+                    }
+                    val teksBersih = PenguraiKantor.bersihkanTeksBalasan(balasan)
+                    catatPesan(
+                        pengirim = akun,
+                        peran = info.peran,
+                        isi = teksBersih,
+                        ronde = rondeLanjutan,
+                        tipe = TipePesanKantor.DISKUSI,
+                        langkah = if (sukses) "${akun.alias} selesai menanggapi" else "${akun.alias} terkendala",
+                        gagal = !sukses,
+                    )
+                    if (sukses && teksBersih.isNotBlank()) {
+                        adaSukses = true
+                        transkrip.add(
+                            TranskripRingkas(
+                                pengirimAlias = akun.alias,
+                                peranLabel = info.peran.label,
+                                ronde = rondeLanjutan,
+                                isi = teksBersih,
+                            ),
+                        )
+                    }
+                }
+
+                if (!adaSukses) {
+                    val basis = (_misiAktif.value?.takeIf { it.id == idMisi } ?: misi)
+                    misi = basis.copy(
+                        status = StatusMisiKantor.GAGAL,
+                        langkahSekarang = "Tim gagal merespons pesan lanjutan.",
+                        selesaiPadaMillis = System.currentTimeMillis(),
+                    )
+                } else if (semuaInfoPeserta.size >= 2) {
+                    perbaruiLangkah("${mandorAkun.alias} (Mandor) merangkum keputusan lanjutan...")
+                    val promptRingkas = PenguraiKantor.bangunPromptRingkasanMandor(
+                        briefUtama = "${misi.brief}\n\nFokus Lanjutan $namaBoss:\n$pesanLanjutanBoss",
+                        transkripDiskusi = transkrip,
+                        mandor = infoMandor,
+                        daftarSkill = daftarSkill,
+                    )
+                    val (suksesRingkas, teksRingkas) = batasKonkuren.withPermit {
+                        kirimPromptKeAkun(mandorAkun, promptRingkas, misi.maksKonkuren)
+                    }
+                    val ringkasBersih = PenguraiKantor.bersihkanTeksBalasan(teksRingkas)
+                    catatPesan(
+                        pengirim = mandorAkun,
+                        peran = infoMandor.peran,
+                        isi = ringkasBersih,
+                        ronde = rondeLanjutan,
+                        tipe = TipePesanKantor.HASIL_FINAL,
+                        langkah = if (suksesRingkas) "Balasan lanjutan selesai" else "Gagal merangkum lanjutan",
+                        gagal = !suksesRingkas,
+                    )
+                    val basis = (_misiAktif.value?.takeIf { it.id == idMisi } ?: misi)
+                    misi = basis.copy(
+                        status = if (suksesRingkas) StatusMisiKantor.SELESAI else StatusMisiKantor.GAGAL,
+                        langkahSekarang = if (suksesRingkas) "Keputusan lanjutan siap dibaca" else "Mandor gagal merangkum lanjutan",
+                        ringkasanAkhir = if (suksesRingkas) ringkasBersih else basis.ringkasanAkhir,
+                        selesaiPadaMillis = System.currentTimeMillis(),
+                    )
+                } else {
+                    val basis = (_misiAktif.value?.takeIf { it.id == idMisi } ?: misi)
+                    misi = basis.copy(
+                        status = StatusMisiKantor.SELESAI,
+                        langkahSekarang = "Balasan lanjutan siap dibaca",
+                        selesaiPadaMillis = System.currentTimeMillis(),
+                    )
+                }
+            }
+
+            _misiAktif.value = misi
+            penyimpanKantor.simpanMisi(misi)
+        } catch (batal: CancellationException) {
+            val basis = (_misiAktif.value?.takeIf { it.id == idMisi } ?: misi)
+            val dibatalkan = basis.copy(
+                status = StatusMisiKantor.DIBATALKAN,
+                langkahSekarang = "Dihentikan",
+                selesaiPadaMillis = System.currentTimeMillis(),
+            )
+            _misiAktif.value = dibatalkan
+            penyimpanKantor.simpanMisi(dibatalkan)
+            throw batal
+        } catch (t: Throwable) {
+            val basis = (_misiAktif.value?.takeIf { it.id == idMisi } ?: misi)
+            val gagalMisi = basis.copy(
+                status = StatusMisiKantor.GAGAL,
+                langkahSekarang = "Terjadi galat: ${t.message ?: "tidak diketahui"}",
+                selesaiPadaMillis = System.currentTimeMillis(),
+            )
+            _misiAktif.value = gagalMisi
+            penyimpanKantor.simpanMisi(gagalMisi)
+        } finally {
+            pesanSisipanBoss.clear()
+            bersihkanSemuaSlotKantor()
+            lepasReceiverHasilChat()
+            LayananKantorForeground.hentikan(context)
+            WidgetMuseKantorProvider.perbaruiSemuaWidget(context)
+        }
+    }
+
+    private suspend fun jalankanSiklusMisi(
+        misiAwal: MisiKantor,
+        mandorAkun: AkunMuse,
+        pesertaAkun: List<AkunMuse>,
+        petaPeranOverride: Map<String, PeranKantor>,
+        daftarSkill: List<SkillKantorRingkas>,
+    ) {
+        val idMisi = misiAwal.id
+        var misi = misiAwal
+        pasangReceiverHasilChat()
+        sesiSebelumMisi = pelacakProsesSesi.segarkanStatusProses().keys
+        akunDibukaKantor.clear()
+        pesanSisipanBoss.clear()
+
+        fun infoPeserta(akun: AkunMuse): PesertaKantorInfo {
+            val peran = petaPeranOverride[akun.id] ?: akun.peranKantor
+            return PesertaKantorInfo(
+                idAkun = akun.id,
+                alias = akun.alias,
+                peran = peran,
+                keahlian = akun.keahlianKantor,
+            )
+        }
+
+        suspend fun catatPesan(
+            pengirim: AkunMuse,
+            peran: PeranKantor,
+            isi: String,
+            ronde: Int,
+            tipe: TipePesanKantor,
+            langkah: String,
+            gagal: Boolean = false,
+        ) {
+            val p = PesanKantor(
+                id = UUID.randomUUID().toString(),
+                idMisi = idMisi,
+                pengirimId = pengirim.id,
+                pengirimAlias = pengirim.alias,
+                peran = peran,
+                isi = isi,
+                ronde = ronde,
+                tipe = tipe,
+                waktuMillis = System.currentTimeMillis(),
+                gagal = gagal,
+            )
+            val basis = (_misiAktif.value?.takeIf { it.id == idMisi } ?: misi)
+            misi = basis.copy(
+                langkahSekarang = langkah,
+                daftarPesan = basis.daftarPesan + p,
+            )
+            _misiAktif.value = misi
+            penyimpanKantor.simpanMisi(misi)
+        }
+
+        suspend fun perbaruiLangkah(teks: String) {
+            val basis = (_misiAktif.value?.takeIf { it.id == idMisi } ?: misi)
+            misi = basis.copy(langkahSekarang = teks)
             _misiAktif.value = misi
             LayananKantorForeground.perbarui(context, teks)
             WidgetMuseKantorProvider.perbaruiSemuaWidget(context)
@@ -304,6 +650,17 @@ class PengelolaKantor(
                 while (takTerbatas || ronde <= misi.jumlahRonde) {
                     var adaSuksesDiRonde = false
                     for ((akun, info) in semuaInfoPeserta) {
+                        while (true) {
+                            val sisipan = pesanSisipanBoss.poll() ?: break
+                            transkrip.add(
+                                TranskripRingkas(
+                                    pengirimAlias = sisipan.pengirimAlias,
+                                    peranLabel = "Pesan Tambahan Boss",
+                                    ronde = sisipan.ronde,
+                                    isi = sisipan.isi,
+                                ),
+                            )
+                        }
                         val langkah = if (takTerbatas) {
                             "Ronde $ronde (Unlimited): ${akun.alias} berpendapat..."
                         } else {
@@ -547,10 +904,11 @@ class PengelolaKantor(
                 }
             }
 
-            _misiAktif.value = misi
-            penyimpanKantor.simpanMisi(misi)
+            _misiAktif.value = (_misiAktif.value?.takeIf { it.id == idMisi } ?: misi)
+            penyimpanKantor.simpanMisi(_misiAktif.value!!)
         } catch (batal: CancellationException) {
-            val dibatalkan = misi.copy(
+            val basis = (_misiAktif.value?.takeIf { it.id == idMisi } ?: misi)
+            val dibatalkan = basis.copy(
                 status = StatusMisiKantor.DIBATALKAN,
                 langkahSekarang = "Dihentikan",
                 selesaiPadaMillis = System.currentTimeMillis(),
@@ -559,7 +917,8 @@ class PengelolaKantor(
             penyimpanKantor.simpanMisi(dibatalkan)
             throw batal
         } catch (t: Throwable) {
-            val gagalMisi = misi.copy(
+            val basis = (_misiAktif.value?.takeIf { it.id == idMisi } ?: misi)
+            val gagalMisi = basis.copy(
                 status = StatusMisiKantor.GAGAL,
                 langkahSekarang = "Terjadi galat: ${t.message ?: "tidak diketahui"}",
                 selesaiPadaMillis = System.currentTimeMillis(),
@@ -567,6 +926,7 @@ class PengelolaKantor(
             _misiAktif.value = gagalMisi
             penyimpanKantor.simpanMisi(gagalMisi)
         } finally {
+            pesanSisipanBoss.clear()
             bersihkanSemuaSlotKantor()
             lepasReceiverHasilChat()
             LayananKantorForeground.hentikan(context)

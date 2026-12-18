@@ -266,6 +266,47 @@ object PenguraiKantor {
         append("Buat keputusan final yang jelas: 1) Kesepakatan utama tim, 2) Poin kritik/risiko penting, 3) Rencana aksi konkret yang langsung siap dijalankan Boss.")
     }
 
+    fun bangunPromptLanjutanBoss(
+        briefAwal: String,
+        pesanLanjutanBoss: String,
+        transkripSebelumnya: List<TranskripRingkas>,
+        pesertaSekarang: PesertaKantorInfo,
+        namaBoss: String,
+        ronde: Int,
+        adalahMandor: Boolean,
+        daftarSkill: List<SkillKantorRingkas> = emptyList(),
+        rekanTim: List<PesertaKantorInfo> = emptyList(),
+    ): String = buildString {
+        val peranLanjutan = if (adalahMandor) "Mandor & ${pesertaSekarang.peran.label}" else pesertaSekarang.peran.label
+        appendLine("[KANTOR MUSE - LANJUTAN CHAT RAPAT RONDE $ronde]")
+        appendLine("Kamu berperan sebagai ${pesertaSekarang.alias} ($peranLanjutan).")
+        appendLine("Tanggung jawab peranmu: ${pesertaSekarang.keahlian.trim().ifBlank { pesertaSekarang.peran.arahanBawaan }}")
+        val rekanLain = rekanTim.filter { it.idAkun != pesertaSekarang.idAkun }
+        if (rekanLain.isNotEmpty()) {
+            appendLine("Rekan tim di ruangan ini: ${rekanLain.joinToString(", ") { "@${it.alias} (${it.peran.label})" }}")
+        }
+        sisipkanBlokSkillWajib(daftarSkill, pesertaSekarang.peran)
+        appendLine()
+        appendLine("Konteks topik awal:")
+        appendLine(briefAwal.trim())
+        appendLine()
+        if (transkripSebelumnya.isNotEmpty()) {
+            appendLine("Ringkasan percakapan tim sebelumnya:")
+            transkripSebelumnya.takeLast(10).forEach { pesan ->
+                appendLine("- ${pesan.pengirimAlias} (${pesan.peranLabel}, R${pesan.ronde}): ${pesan.isi.trim().take(1200)}")
+            }
+            appendLine()
+        }
+        appendLine("Pesan lanjutan terbaru dari $namaBoss:")
+        appendLine(pesanLanjutanBoss.trim())
+        appendLine()
+        if (adalahMandor) {
+            append("Jawab langsung pesan lanjutan $namaBoss dengan merangkum poin tim sebelumnya, koreksi atau keputusan baru, serta langkah aksi konkret dalam bahasa Indonesia.")
+        } else {
+            append("Jawab langsung pesan lanjutan $namaBoss sesuai peranmu, kaitkan dengan diskusi sebelumnya (sebut @Nama rekan bila relevan), dalam 1 sampai 3 paragraf padat bahasa Indonesia.")
+        }
+    }
+
     fun uraiTugasDelegasi(
         teksMandor: String,
         daftarPekerja: List<PesertaKantorInfo>,

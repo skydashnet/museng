@@ -34,6 +34,8 @@ data class KantorUiState(
     val idMandor: String? = null,
     val idPesertaTerpilih: Set<String> = emptySet(),
     val petaPeranOverride: Map<String, PeranKantor> = emptyMap(),
+    val balasanRapat: String = "",
+    val balasanHanyaMandor: Boolean = false,
     val misiAktif: MisiKantor? = null,
     val riwayatMisi: List<MisiKantor> = emptyList(),
 )
@@ -46,6 +48,8 @@ private data class InputDraftKantor(
     val idMandor: String? = null,
     val idPesertaTerpilih: Set<String>? = null,
     val petaPeranOverride: Map<String, PeranKantor> = emptyMap(),
+    val balasanRapat: String = "",
+    val balasanHanyaMandor: Boolean = false,
 )
 
 class KantorViewModel(
@@ -92,6 +96,8 @@ class KantorViewModel(
             idMandor = mandorDefault,
             idPesertaTerpilih = pesertaDefault,
             petaPeranOverride = d.petaPeranOverride,
+            balasanRapat = d.balasanRapat,
+            balasanHanyaMandor = d.balasanHanyaMandor,
             misiAktif = misiAktif,
             riwayatMisi = riwayat,
         )
@@ -209,6 +215,40 @@ class KantorViewModel(
     fun hentikanMisi() {
         wadah.pengelolaKantor.hentikanMisiAktif()
         viewModelScope.launch { _efek.emit("Sesi Kantor dihentikan.") }
+    }
+
+    fun ubahBalasanRapat(teks: String) {
+        draft.update { it.copy(balasanRapat = teks) }
+    }
+
+    fun aturBalasanHanyaMandor(hanyaMandor: Boolean) {
+        draft.update { it.copy(balasanHanyaMandor = hanyaMandor) }
+    }
+
+    fun kirimBalasanRapat() {
+        val s = uiState.value
+        val teks = s.balasanRapat
+        viewModelScope.launch {
+            when (
+                val hasil = wadah.pengelolaKantor.kirimBalasanRapat(
+                    teks = teks,
+                    hanyaMandor = s.balasanHanyaMandor,
+                    petaPeranOverride = s.petaPeranOverride,
+                )
+            ) {
+                is Hasil.Sukses -> {
+                    draft.update { it.copy(balasanRapat = "") }
+                    _efek.emit(
+                        if (hasil.data) {
+                            "Pesan disisipkan ke rapat yang sedang berjalan."
+                        } else {
+                            "Tim melanjutkan obrolan rapat."
+                        },
+                    )
+                }
+                is Hasil.Gagal -> _efek.emit(hasil.kesalahan.pesan)
+            }
+        }
     }
 
     fun pilihMisiRiwayat(misi: MisiKantor) {
