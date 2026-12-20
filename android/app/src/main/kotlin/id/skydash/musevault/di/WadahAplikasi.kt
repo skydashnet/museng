@@ -9,6 +9,7 @@ import id.skydash.musevault.data.keamanan.PenyimpanTerenkripsi
 import id.skydash.musevault.data.pembaruan.PemeriksaPembaruanGithub
 import id.skydash.musevault.data.penyimpanan.GudangAkunLokal
 import id.skydash.musevault.data.sesi.PelacakProsesSesi
+import id.skydash.musevault.data.sesi.PengekstrakCookieWebView
 import id.skydash.musevault.data.telemetri.PengelolaTelemetriSistem
 import id.skydash.musevault.data.telemetri.PenyimpanLogAutoApprove
 import id.skydash.musevault.data.telemetri.PenyimpanResourceMuse
@@ -26,9 +27,14 @@ import id.skydash.musevault.sesi.PengelolaKantor
 import id.skydash.musevault.sesi.PengelolaSinkronLatar
 
 class WadahAplikasi(context: Context) {
-    private val konteksAplikasi = context.applicationContext
+    val konteksAplikasi: Context = context.applicationContext
     private val penyimpanTerenkripsi = PenyimpanTerenkripsi(konteksAplikasi)
-    val gudangAkunLokal = GudangAkunLokal(penyimpanTerenkripsi)
+    val gudangAkunLokal = GudangAkunLokal(
+        penyimpan = penyimpanTerenkripsi,
+        pengekstrakCookieAkun = { akun ->
+            PengekstrakCookieWebView.ekstrakJsonCookieUntukAkun(konteksAplikasi, akun.id)
+        },
+    )
     val pelacakProsesSesi = PelacakProsesSesi(konteksAplikasi)
     val pengelolaTelemetri = PengelolaTelemetriSistem(konteksAplikasi)
     val penyimpanResourceMuse = PenyimpanResourceMuse(konteksAplikasi)

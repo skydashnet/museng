@@ -9,14 +9,20 @@ use gtk::prelude::*;
 
 use crate::data::jaringan;
 use crate::inti::kripto;
-use crate::inti::model::{InfoPembaruan, ModeTema, NAMA_REPO_GITHUB, PEMILIK_REPO_GITHUB, VERSI_APLIKASI_LINUX};
+use crate::inti::model::{
+    InfoPembaruan, ModeTema, NAMA_REPO_GITHUB, PEMILIK_REPO_GITHUB, VERSI_APLIKASI_LINUX,
+};
 use crate::tema::terapkan_css_tema;
-use crate::ui::komponen::{bersihkan_kotak, buat_label, KonteksApp};
+use crate::ui::komponen::{
+    bersihkan_kotak, buat_kontrol_segmen_manga, buat_label, buat_lencana_miring,
+    buat_tombol_segidelapan, bungkus_panel_koma, GayaLencana, GayaOctagon, KonteksApp,
+    OpsiPanelKoma,
+};
 
 pub struct HalamanPengaturan {
     pub widget: gtk::Box,
     konteks: Rc<KonteksApp>,
-    baris_tema: gtk::Box,
+    wadah_segmen_tema: gtk::Box,
     entry_boss: gtk::Entry,
     lbl_status_pin: gtk::Label,
     btn_ubah_pin: gtk::Button,
@@ -28,45 +34,66 @@ pub struct HalamanPengaturan {
 
 impl HalamanPengaturan {
     pub fn baru(konteks: &Rc<KonteksApp>) -> Rc<Self> {
-        let widget = gtk::Box::new(gtk::Orientation::Vertical, 14);
-        widget.set_margin_top(18);
-        widget.set_margin_bottom(18);
-        widget.set_margin_start(18);
-        widget.set_margin_end(18);
-
-        let kol_h = gtk::Box::new(gtk::Orientation::Vertical, 4);
-        let tag = buat_label("KONFIGURASI // PENGATURAN", &["manga-tag-merah"]);
-        tag.set_halign(gtk::Align::Start);
-        kol_h.append(&tag);
-        kol_h.append(&buat_label("Pengaturan & Brankas", &["judul-halaman"]));
-        widget.append(&kol_h);
+        let widget = gtk::Box::new(gtk::Orientation::Vertical, 0);
 
         let scroll = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Never)
             .vexpand(true)
             .build();
-        let isi = gtk::Box::new(gtk::Orientation::Vertical, 14);
-        isi.set_margin_bottom(24);
+
+        let pembungkus = gtk::Box::new(gtk::Orientation::Vertical, 16);
+        pembungkus.set_halign(gtk::Align::Center);
+        pembungkus.set_size_request(860, -1);
+        pembungkus.set_margin_top(18);
+        pembungkus.set_margin_bottom(108);
+        pembungkus.set_margin_start(20);
+        pembungkus.set_margin_end(20);
+
+        let header = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        let kol_h = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        kol_h.set_hexpand(true);
+        let badge = buat_lencana_miring(konteks, "設定 KONFIGURASI", GayaLencana::Merah);
+        badge.set_halign(gtk::Align::Start);
+        kol_h.append(&badge);
+        kol_h.append(&buat_label("Pengaturan", &["judul-halaman"]));
+
+        let btn_tambah = buat_tombol_segidelapan(
+            konteks,
+            "+",
+            GayaOctagon::AksenBiru,
+            44,
+            true,
+            "Tambah akun baru",
+        );
+        btn_tambah.set_valign(gtk::Align::Center);
+        header.append(&kol_h);
+        header.append(&btn_tambah);
+        pembungkus.append(&header);
 
         // 1. Kartu Tema & Tampilan Manga
-        let kartu_tema = gtk::Box::new(gtk::Orientation::Vertical, 8);
-        kartu_tema.add_css_class("kartu-manga");
-        kartu_tema.append(&buat_label("TEMA TAMPILAN MANGA & AMOLED", &["subjudul-bagian"]));
-        kartu_tema.append(&buat_label(
+        let isi_tema = gtk::Box::new(gtk::Orientation::Vertical, 10);
+        isi_tema.set_margin_top(16);
+        isi_tema.set_margin_bottom(16);
+        isi_tema.set_margin_start(18);
+        isi_tema.set_margin_end(18);
+        isi_tema.append(&buat_label("Tema Tampilan (Manga & AMOLED)", &["subjudul-bagian"]));
+        isi_tema.append(&buat_label(
             "Pilih mode Terang (Kertas Manga Krem), Gelap (AMOLED Hitam Pekat), atau ikuti sistem Linux.",
             &["teks-sekunder"],
         ));
-        let baris_tema = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        baris_tema.set_homogeneous(true);
-        kartu_tema.append(&baris_tema);
-        isi.append(&kartu_tema);
+        let wadah_segmen_tema = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        isi_tema.append(&wadah_segmen_tema);
+        pembungkus.append(&bungkus_panel_koma(konteks, &isi_tema, OpsiPanelKoma::default()));
 
         // 2. Kartu Identitas Boss Kantor
-        let kartu_boss = gtk::Box::new(gtk::Orientation::Vertical, 8);
-        kartu_boss.add_css_class("kartu-manga");
-        kartu_boss.append(&buat_label("IDENTITAS PEMBERI MISI KANTOR", &["subjudul-bagian"]));
-        kartu_boss.append(&buat_label(
-            "Nama sapaan untuk Anda di transkrip dan instruksi tim AI Kantor.",
+        let isi_boss = gtk::Box::new(gtk::Orientation::Vertical, 10);
+        isi_boss.set_margin_top(16);
+        isi_boss.set_margin_bottom(16);
+        isi_boss.set_margin_start(18);
+        isi_boss.set_margin_end(18);
+        isi_boss.append(&buat_label("Identitas Pemberi Misi Kantor", &["subjudul-bagian"]));
+        isi_boss.append(&buat_label(
+            "Nama sapaan Anda di transkrip rapat dan instruksi tim AI Kantor.",
             &["teks-sekunder"],
         ));
         let baris_boss = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -74,42 +101,45 @@ impl HalamanPengaturan {
             .placeholder_text("Mis. Boss Skydash")
             .hexpand(true)
             .build();
-        let btn_simpan_boss = gtk::Button::with_label("Simpan Nama");
+        let btn_simpan_boss = gtk::Button::with_label("SIMPAN NAMA");
         btn_simpan_boss.add_css_class("btn-utama");
         baris_boss.append(&entry_boss);
         baris_boss.append(&btn_simpan_boss);
-        kartu_boss.append(&baris_boss);
-        isi.append(&kartu_boss);
+        isi_boss.append(&baris_boss);
+        pembungkus.append(&bungkus_panel_koma(konteks, &isi_boss, OpsiPanelKoma::default()));
 
         // 3. Kartu Kunci PIN Brankas
-        let kartu_pin = gtk::Box::new(gtk::Orientation::Vertical, 8);
-        kartu_pin.add_css_class("kartu-manga");
-        kartu_pin.append(&buat_label("KUNCI KEAMANAN PIN BRANKAS", &["subjudul-bagian"]));
+        let isi_pin = gtk::Box::new(gtk::Orientation::Vertical, 10);
+        isi_pin.set_margin_top(16);
+        isi_pin.set_margin_bottom(16);
+        isi_pin.set_margin_start(18);
+        isi_pin.set_margin_end(18);
+        isi_pin.append(&buat_label("Kunci Keamanan PIN Brankas", &["subjudul-bagian"]));
         let lbl_status_pin = buat_label("Status PIN: -", &["teks-sekunder"]);
-        kartu_pin.append(&lbl_status_pin);
+        isi_pin.append(&lbl_status_pin);
         let baris_pin = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        let btn_ubah_pin = gtk::Button::with_label("Pasang / Ubah PIN");
+        let btn_ubah_pin = gtk::Button::with_label("PASANG / UBAH PIN");
         btn_ubah_pin.add_css_class("btn-utama");
         let btn_hapus_pin = gtk::Button::with_label("Nonaktifkan PIN");
         btn_hapus_pin.add_css_class("btn-bahaya");
         baris_pin.append(&btn_ubah_pin);
         baris_pin.append(&btn_hapus_pin);
-        kartu_pin.append(&baris_pin);
-        isi.append(&kartu_pin);
+        isi_pin.append(&baris_pin);
+        pembungkus.append(&bungkus_panel_koma(konteks, &isi_pin, OpsiPanelKoma::default()));
 
-        // 4. Kartu Ekspor & Impor Cadangan .musebak
-        let kartu_bak = gtk::Box::new(gtk::Orientation::Vertical, 8);
-        kartu_bak.add_css_class("kartu-manga");
-        kartu_bak.append(&buat_label(
-            "CADANGAN TERENKRIPSI (.MUSEBAK)",
-            &["subjudul-bagian"],
-        ));
-        kartu_bak.append(&buat_label(
+        // 4. Kartu Ekspor & Impor .musebak
+        let isi_bak = gtk::Box::new(gtk::Orientation::Vertical, 10);
+        isi_bak.set_margin_top(16);
+        isi_bak.set_margin_bottom(16);
+        isi_bak.set_margin_start(18);
+        isi_bak.set_margin_end(18);
+        isi_bak.append(&buat_label("Cadangan Terenkripsi (.musebak)", &["subjudul-bagian"]));
+        isi_bak.append(&buat_label(
             "Format AES-256-GCM (MUSEVAULT_BAK_V1) yang kompatibel penuh lintas Android dan Desktop Linux.",
             &["teks-sekunder"],
         ));
         let baris_bak = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        let btn_ekspor = gtk::Button::with_label("Ekspor .musebak");
+        let btn_ekspor = gtk::Button::with_label("EKSPOR .MUSEBAK");
         btn_ekspor.add_css_class("btn-utama");
         let btn_impor_gabung = gtk::Button::with_label("Impor & Gabung");
         btn_impor_gabung.add_css_class("btn-sekunder");
@@ -118,40 +148,43 @@ impl HalamanPengaturan {
         baris_bak.append(&btn_ekspor);
         baris_bak.append(&btn_impor_gabung);
         baris_bak.append(&btn_impor_timpa);
-        kartu_bak.append(&baris_bak);
-        isi.append(&kartu_bak);
+        isi_bak.append(&baris_bak);
+        pembungkus.append(&bungkus_panel_koma(konteks, &isi_bak, OpsiPanelKoma::default()));
 
         // 5. Kartu Pembaruan GitHub Releases
-        let kartu_upd = gtk::Box::new(gtk::Orientation::Vertical, 8);
-        kartu_upd.add_css_class("kartu-manga");
-        kartu_upd.append(&buat_label("PEMBARUAN & VERSI APLIKASI", &["subjudul-bagian"]));
-        kartu_upd.append(&buat_label(
+        let isi_upd = gtk::Box::new(gtk::Orientation::Vertical, 10);
+        isi_upd.set_margin_top(16);
+        isi_upd.set_margin_bottom(16);
+        isi_upd.set_margin_start(18);
+        isi_upd.set_margin_end(18);
+        isi_upd.append(&buat_label("Pembaruan & Versi Aplikasi", &["subjudul-bagian"]));
+        isi_upd.append(&buat_label(
             &format!(
-                "SkyMuse Management Desktop Linux v{VERSI_APLIKASI_LINUX} | github.com/{PEMILIK_REPO_GITHUB}/{NAMA_REPO_GITHUB}"
+                "SkyMuse Management Desktop Linux v{VERSI_APLIKASI_LINUX} • github.com/{PEMILIK_REPO_GITHUB}/{NAMA_REPO_GITHUB}"
             ),
             &["teks-sekunder"],
         ));
         let lbl_pembaruan = buat_label("Belum memeriksa pembaruan.", &["teks-utama"]);
-        kartu_upd.append(&lbl_pembaruan);
+        isi_upd.append(&lbl_pembaruan);
         let baris_upd = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        let btn_cek_upd = gtk::Button::with_label("Cek Pembaruan Rilis");
+        let btn_cek_upd = gtk::Button::with_label("CEK PEMBARUAN RILIS");
         btn_cek_upd.add_css_class("btn-utama");
         let btn_buka_rilis = gtk::Button::with_label("Buka Halaman Rilis");
         btn_buka_rilis.add_css_class("btn-sekunder");
         btn_buka_rilis.set_visible(false);
         baris_upd.append(&btn_cek_upd);
         baris_upd.append(&btn_buka_rilis);
-        kartu_upd.append(&baris_upd);
-        isi.append(&kartu_upd);
+        isi_upd.append(&baris_upd);
+        pembungkus.append(&bungkus_panel_koma(konteks, &isi_upd, OpsiPanelKoma::default()));
 
-        scroll.set_child(Some(&isi));
+        scroll.set_child(Some(&pembungkus));
         widget.append(&scroll);
 
         let info_pembaruan_terakhir = Rc::new(RefCell::new(None));
         let halaman = Rc::new(Self {
             widget,
             konteks: konteks.clone(),
-            baris_tema,
+            wadah_segmen_tema,
             entry_boss: entry_boss.clone(),
             lbl_status_pin,
             btn_ubah_pin: btn_ubah_pin.clone(),
@@ -161,7 +194,11 @@ impl HalamanPengaturan {
             info_pembaruan_terakhir: info_pembaruan_terakhir.clone(),
         });
 
-        // Simpan Nama Boss
+        {
+            let ctx = konteks.clone();
+            btn_tambah.connect_clicked(move |_| ctx.buka_dialog_akun(None));
+        }
+
         {
             let ctx = konteks.clone();
             let ent = entry_boss.clone();
@@ -182,7 +219,6 @@ impl HalamanPengaturan {
             });
         }
 
-        // Kelola PIN
         {
             let hal = halaman.clone();
             btn_ubah_pin.connect_clicked(move |_| tampilkan_dialog_atur_pin(&hal.konteks, false));
@@ -191,8 +227,6 @@ impl HalamanPengaturan {
             let hal = halaman.clone();
             btn_hapus_pin.connect_clicked(move |_| tampilkan_dialog_atur_pin(&hal.konteks, true));
         }
-
-        // Ekspor & Impor .musebak
         {
             let ctx = konteks.clone();
             btn_ekspor.connect_clicked(move |_| pilih_file_ekspor_musebak(&ctx));
@@ -206,7 +240,6 @@ impl HalamanPengaturan {
             btn_impor_timpa.connect_clicked(move |_| pilih_file_impor_musebak(&ctx, true));
         }
 
-        // Cek Pembaruan GitHub
         {
             let hal = halaman.clone();
             btn_cek_upd.connect_clicked(move |btn| {
@@ -276,26 +309,29 @@ impl HalamanPengaturan {
     pub fn segarkan(self: &Rc<Self>) {
         let peng = self.konteks.brankas.muat_pengaturan();
 
-        // Tombol Tema
-        bersihkan_kotak(&self.baris_tema);
-        for mode in [ModeTema::Sistem, ModeTema::Terang, ModeTema::Gelap] {
-            let btn = gtk::Button::with_label(mode.label());
-            btn.add_css_class(if mode == peng.mode_tema {
-                "btn-utama"
-            } else {
-                "btn-sekunder"
-            });
-            let ctx = self.konteks.clone();
-            btn.connect_clicked(move |_| {
-                let mut p = ctx.brankas.muat_pengaturan();
+        bersihkan_kotak(&self.wadah_segmen_tema);
+        let opsi_tema = [ModeTema::Sistem, ModeTema::Terang, ModeTema::Gelap];
+        let label_tema: Vec<String> = opsi_tema.iter().map(|m| m.label().to_string()).collect();
+        let idx_tema = opsi_tema
+            .iter()
+            .position(|m| *m == peng.mode_tema)
+            .unwrap_or(0);
+        let ctx_t = self.konteks.clone();
+        let seg_tema = buat_kontrol_segmen_manga(
+            &self.konteks,
+            &label_tema,
+            idx_tema,
+            Rc::new(move |idx| {
+                let mode = opsi_tema.get(idx).copied().unwrap_or(ModeTema::Sistem);
+                let mut p = ctx_t.brankas.muat_pengaturan();
                 p.mode_tema = mode;
-                let _ = ctx.brankas.simpan_pengaturan(p);
-                terapkan_css_tema(&ctx.provider_css, mode);
-                ctx.tampilkan_toast(&format!("Tema diubah ke {}", mode.label()));
-                ctx.segarkan_semua();
-            });
-            self.baris_tema.append(&btn);
-        }
+                let _ = ctx_t.brankas.simpan_pengaturan(p);
+                terapkan_css_tema(&ctx_t.provider_css, mode);
+                ctx_t.tampilkan_toast(&format!("Tema diubah ke {}", mode.label()));
+                ctx_t.segarkan_semua();
+            }),
+        );
+        self.wadah_segmen_tema.append(&seg_tema);
 
         if self.entry_boss.text() != peng.nama_pemberi_misi {
             self.entry_boss.set_text(&peng.nama_pemberi_misi);
@@ -308,9 +344,9 @@ impl HalamanPengaturan {
             "Status PIN: Nonaktif"
         });
         self.btn_ubah_pin.set_label(if aktif {
-            "Ubah PIN"
+            "UBAH PIN"
         } else {
-            "Pasang PIN"
+            "PASANG PIN"
         });
         self.btn_hapus_pin.set_sensitive(aktif);
     }
@@ -372,7 +408,7 @@ fn tampilkan_dialog_atur_pin(konteks: &Rc<KonteksApp>, mode_hapus: bool) {
     baris.set_halign(gtk::Align::End);
     let btn_batal = gtk::Button::with_label("Batal");
     btn_batal.add_css_class("btn-sekunder");
-    let btn_ok = gtk::Button::with_label("Simpan");
+    let btn_ok = gtk::Button::with_label("SIMPAN");
     btn_ok.add_css_class("btn-utama");
     baris.append(&btn_batal);
     baris.append(&btn_ok);
@@ -512,7 +548,7 @@ fn tampilkan_dialog_sandi_musebak(
     baris.set_halign(gtk::Align::End);
     let btn_batal = gtk::Button::with_label("Batal");
     btn_batal.add_css_class("btn-sekunder");
-    let btn_ok = gtk::Button::with_label(if adalah_impor { "Impor" } else { "Ekspor" });
+    let btn_ok = gtk::Button::with_label(if adalah_impor { "IMPOR" } else { "EKSPOR" });
     btn_ok.add_css_class("btn-utama");
     baris.append(&btn_batal);
     baris.append(&btn_ok);

@@ -4,10 +4,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import id.skydash.musevault.core.Hasil
+import id.skydash.musevault.data.sesi.PengekstrakCookieWebView
 import id.skydash.musevault.di.WadahAplikasi
 import id.skydash.musevault.domain.model.ModeTema
 import id.skydash.musevault.domain.model.PengaturanAplikasi
 import id.skydash.musevault.domain.model.StatusSesiAktif
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -91,7 +94,20 @@ class PengaturanViewModel(
     }
 
     suspend fun buatDataCadangan(kataSandi: String): Hasil<ByteArray> =
-        wadah.kelolaCadangan.ekspor(kataSandi)
+        withContext(Dispatchers.IO) { wadah.kelolaCadangan.ekspor(kataSandi) }
+
+    suspend fun buatBundelCookieJson(): Hasil<Pair<String, Int>> = withContext(Dispatchers.IO) {
+        when (val ambil = wadah.gudangAkunLokal.ambilSemuaAkun()) {
+            is Hasil.Sukses -> {
+                val (jsonStr, totalCookie) = PengekstrakCookieWebView.buatBundelJsonSemuaAkun(
+                    wadah.konteksAplikasi,
+                    ambil.data,
+                )
+                Hasil.Sukses(jsonStr to totalCookie)
+            }
+            is Hasil.Gagal -> Hasil.Gagal(ambil.kesalahan)
+        }
+    }
 
     fun pulihkanCadangan(data: ByteArray, kataSandi: String, gabung: Boolean) {
         viewModelScope.launch {

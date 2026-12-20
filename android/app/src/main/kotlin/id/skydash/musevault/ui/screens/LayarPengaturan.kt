@@ -80,6 +80,29 @@ fun LayarPengaturan(
     var dialogImporTerbuka by remember { mutableStateOf(false) }
     var byteCadanganImpor by remember { mutableStateOf<ByteArray?>(null) }
     var byteCadanganEkspor by remember { mutableStateOf<ByteArray?>(null) }
+    var teksCookieJsonEkspor by remember { mutableStateOf<String?>(null) }
+    var totalCookieEkspor by remember { mutableStateOf(0) }
+
+    val peluncurSimpanCookieJson = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        val teks = teksCookieJsonEkspor
+        val jumlah = totalCookieEkspor
+        if (uri != null && teks != null) {
+            scope.launch {
+                runCatching {
+                    konteks.contentResolver.openOutputStream(uri)?.use {
+                        it.write(teks.toByteArray(Charsets.UTF_8))
+                    }
+                }.onSuccess {
+                    saatTampilkanPesan("Berhasil mengekspor $jumlah cookie ke JSON.")
+                }.onFailure {
+                    saatTampilkanPesan("Gagal menulis file cookie JSON.")
+                }
+                teksCookieJsonEkspor = null
+            }
+        }
+    }
 
     val peluncurBuatDokumen = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
@@ -255,7 +278,7 @@ fun LayarPengaturan(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Ekspor atau pulihkan daftar akun dan konfigurasi proxy memakai kata sandi PBKDF2 + AES-256-GCM.",
+                        text = "Ekspor atau pulihkan daftar akun, proxy, dan cookie WebView aktif memakai PBKDF2 + AES-256-GCM (.musebak) atau ekspor cookie JSON.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = token.teksSekunder,
                     )
@@ -277,6 +300,24 @@ fun LayarPengaturan(
                             modifier = Modifier.weight(1f),
                         )
                     }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    TombolSekunderMuse(
+                        teks = "Ekspor Semua Cookie (JSON)",
+                        ikon = Icons.Rounded.Upload,
+                        saatKlik = {
+                            scope.launch {
+                                when (val hasil = viewModel.buatBundelCookieJson()) {
+                                    is Hasil.Sukses -> {
+                                        teksCookieJsonEkspor = hasil.data.first
+                                        totalCookieEkspor = hasil.data.second
+                                        peluncurSimpanCookieJson.launch("skymuse-cookies.json")
+                                    }
+                                    is Hasil.Gagal -> saatTampilkanPesan(hasil.kesalahan.pesan)
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
 
                 KartuPermukaan(jarakDalam = PaddingValues(16.dp)) {

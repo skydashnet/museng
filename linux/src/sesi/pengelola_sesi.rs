@@ -264,10 +264,16 @@ impl PengelolaSesi {
         web_view.set_vexpand(true);
 
         if let Some(cm) = session.cookie_manager() {
-            impor_cookie_ke_manager(&cm, akun);
+            let wv_muat = web_view.clone();
+            let url_muat = akun.url_awal.clone();
             self.cookie_versi_terpasang
                 .borrow_mut()
                 .insert(akun.id.clone(), akun.cookie_sesi_versi);
+            impor_cookie_ke_manager(&cm, akun, Some(Box::new(move || {
+                wv_muat.load_uri(&url_muat);
+            })));
+        } else {
+            web_view.load_uri(&akun.url_awal);
         }
 
         let (window, label_status, progress_bar) =
@@ -337,8 +343,6 @@ impl PengelolaSesi {
             None
         });
 
-        web_view.load_uri(&akun.url_awal);
-
         if tampilkan_window {
             window.present();
         } else {
@@ -374,7 +378,7 @@ impl PengelolaSesi {
                 .unwrap_or(0);
             if !akun.cookie_sesi_mentah.trim().is_empty() && akun.cookie_sesi_versi > lama_ver {
                 if let Some(cm) = sesi.session.cookie_manager() {
-                    impor_cookie_ke_manager(&cm, akun);
+                    impor_cookie_ke_manager(&cm, akun, None);
                 }
                 self.cookie_versi_terpasang
                     .borrow_mut()
@@ -839,9 +843,14 @@ fn terapkan_proxy_ke_session(session: &NetworkSession, proxy: &crate::inti::mode
     session.set_proxy_settings(NetworkProxyMode::Custom, Some(&settings));
 }
 
-fn impor_cookie_ke_manager(cm: &webkit6::CookieManager, akun: &AkunMuse) {
+fn impor_cookie_ke_manager(
+    cm: &webkit6::CookieManager,
+    akun: &AkunMuse,
+    on_selesai: Option<Box<dyn FnOnce() + 'static>>,
+) {
     let daftar = urai_cookie_mentah(&akun.cookie_sesi_mentah);
     let now = chrono::Utc::now().timestamp();
+    let mut cookies_valid = Vec::new();
     for item in daftar {
         if let Some(exp) = item.kedaluwarsa_detik {
             if exp > 0 && exp <= now {
@@ -864,6 +873,30 @@ fn impor_cookie_ke_manager(cm: &webkit6::CookieManager, akun: &AkunMuse) {
         };
         let mut cookie = webkit6::soup::Cookie::new(&item.nama, &item.nilai, &domain, &jalur, max_age);
         cookie.set_secure(item.aman);
-        cm.add_cookie(&cookie, None::<&gio::Cancellable>, |_| {});
+        cookie.set_http_only(item.http_only);
+        cookies_valid.push(cookie);
+    }
+
+    if cookies_valid.is_empty() {
+        if let Some(cb) = on_selesai {
+            cb();
+        }
+        return;
+    }
+
+    let sisa = Rc::new(RefCell::new(cookies_valid.len()));
+    let cb_slot = Rc::new(RefCell::new(on_selesai));
+    for cookie in cookies_valid {
+        let sisa_c = sisa.clone();
+        let cb_c = cb_slot.clone();
+        cm.add_cookie(&cookie, None::<&gio::Cancellable>, move |_| {
+            let mut n = sisa_c.borrow_mut();
+            *n = n.saturating_sub(1);
+            if *n == 0 {
+                if let Some(cb) = cb_c.borrow_mut().take() {
+                    cb();
+                }
+            }
+        });
     }
 }

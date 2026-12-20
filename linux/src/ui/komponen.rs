@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::f64::consts::TAU;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::mpsc;
@@ -16,6 +17,7 @@ use crate::inti::model::{
 use crate::inti::pengurai;
 use crate::sesi::pengelola_kantor::PengelolaKantor;
 use crate::sesi::pengelola_sesi::PengelolaSesi;
+use crate::tema::{apakah_tema_gelap, token_canvas};
 
 pub struct KonteksApp {
     pub brankas: PenyimpanBrankas,
@@ -54,18 +56,6 @@ pub fn bersihkan_kotak(kotak: &gtk::Box) {
     }
 }
 
-pub fn bersihkan_flowbox(flow: &gtk::FlowBox) {
-    while let Some(anak) = flow.first_child() {
-        flow.remove(&anak);
-    }
-}
-
-pub fn bersihkan_listbox(list: &gtk::ListBox) {
-    while let Some(anak) = list.first_child() {
-        list.remove(&anak);
-    }
-}
-
 pub fn buat_label(teks: &str, kelas: &[&str]) -> gtk::Label {
     let lbl = gtk::Label::new(Some(teks));
     lbl.set_halign(gtk::Align::Start);
@@ -85,44 +75,619 @@ pub fn inisial_akun(alias: &str) -> String {
     if !potong.is_empty() {
         potong.to_uppercase()
     } else {
-        alias
-            .chars()
-            .take(2)
-            .collect::<String>()
-            .to_uppercase()
-            .if_empty_then("MS")
-    }
-}
-
-trait StrFallback {
-    fn if_empty_then(self, fallback: &str) -> String;
-}
-
-impl StrFallback for String {
-    fn if_empty_then(self, fallback: &str) -> String {
-        if self.trim().is_empty() {
-            fallback.to_string()
+        let fallback: String = alias.chars().take(2).collect::<String>().to_uppercase();
+        if fallback.trim().is_empty() {
+            "M".to_string()
         } else {
-            self
+            fallback
         }
     }
 }
 
-pub fn buat_widget_avatar(
+// =========================================================================
+// PRIMITIF GRAFIS MANGA (1:1 DENGAN KomponenKaca.kt)
+// =========================================================================
+
+pub struct OpsiPanelKoma {
+    pub potong_kanan_atas: f64,
+    pub potong_kiri_bawah: f64,
+    pub potong_lain: f64,
+    pub jarak_bayangan: f64,
+    pub tebal_garis: f64,
+    pub sorot_aksen: bool,
+    pub gradien_akun: Option<(f64, f64, f64)>,
+    pub latar_sekunder: bool,
+    pub speedlines_warna: Option<(f64, f64, f64)>,
+    pub speedlines_alpha: f64,
+    pub halftone_pojok: bool,
+    pub halftone_alpha: f64,
+}
+
+impl Default for OpsiPanelKoma {
+    fn default() -> Self {
+        Self {
+            potong_kanan_atas: 14.0,
+            potong_kiri_bawah: 14.0,
+            potong_lain: 2.0,
+            jarak_bayangan: 4.0,
+            tebal_garis: 1.8,
+            sorot_aksen: false,
+            gradien_akun: None,
+            latar_sekunder: false,
+            speedlines_warna: None,
+            speedlines_alpha: 0.14,
+            halftone_pojok: true,
+            halftone_alpha: 0.075,
+        }
+    }
+}
+
+fn path_koma(
+    cr: &gtk::cairo::Context,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    ka: f64,
+    kb: f64,
+    kl: f64,
+) {
+    let m = w.min(h);
+    let ka = ka.min(m * 0.35);
+    let kb = kb.min(m * 0.35);
+    let kl = kl.min(m * 0.15);
+    cr.new_path();
+    cr.move_to(x + kl, y);
+    cr.line_to(x + w - ka, y);
+    cr.line_to(x + w, y + ka);
+    cr.line_to(x + w, y + h - kl);
+    cr.line_to(x + w - kl, y + h);
+    cr.line_to(x + kb, y + h);
+    cr.line_to(x, y + h - kb);
+    cr.line_to(x, y + kl);
+    cr.close_path();
+}
+
+pub fn path_segidelapan(cr: &gtk::cairo::Context, x: f64, y: f64, w: f64, h: f64, potong: f64) {
+    let p = potong.min(w.min(h) * 0.34);
+    cr.new_path();
+    cr.move_to(x + p, y);
+    cr.line_to(x + w - p, y);
+    cr.line_to(x + w, y + p);
+    cr.line_to(x + w, y + h - p);
+    cr.line_to(x + w - p, y + h);
+    cr.line_to(x + p, y + h);
+    cr.line_to(x, y + h - p);
+    cr.line_to(x, y + p);
+    cr.close_path();
+}
+
+pub fn path_jajar_genjang(cr: &gtk::cairo::Context, x: f64, y: f64, w: f64, h: f64, miring: f64) {
+    let m = miring.min(w * 0.25);
+    cr.new_path();
+    cr.move_to(x + m, y);
+    cr.line_to(x + w, y);
+    cr.line_to(x + w - m, y + h);
+    cr.line_to(x, y + h);
+    cr.close_path();
+}
+
+pub fn bungkus_panel_koma(
+    konteks: &Rc<KonteksApp>,
+    isi: &impl IsA<gtk::Widget>,
+    opsi: OpsiPanelKoma,
+) -> gtk::Overlay {
+    let overlay = gtk::Overlay::new();
+    let kanvas = gtk::DrawingArea::new();
+    kanvas.set_can_target(false);
+
+    let ctx_c = konteks.clone();
+    kanvas.set_draw_func(move |_area, cr, lw, lh| {
+        let peng = ctx_c.brankas.muat_pengaturan();
+        let tok = token_canvas(apakah_tema_gelap(peng.mode_tema));
+
+        let pad_r = opsi.jarak_bayangan + 2.0;
+        let pad_b = opsi.jarak_bayangan + 2.0;
+        let w = (lw as f64 - pad_r).max(16.0);
+        let h = (lh as f64 - pad_b).max(16.0);
+        let x = 1.0;
+        let y = 1.0;
+
+        // 1. Bayangan solid manga
+        if opsi.jarak_bayangan > 0.5 {
+            path_koma(
+                cr,
+                x + opsi.jarak_bayangan,
+                y + opsi.jarak_bayangan,
+                w,
+                h,
+                opsi.potong_kanan_atas,
+                opsi.potong_kiri_bawah,
+                opsi.potong_lain,
+            );
+            let bay = if opsi.sorot_aksen {
+                tok.aksen_utama
+            } else {
+                tok.bayangan_manga
+            };
+            cr.set_source_rgb(bay.0, bay.1, bay.2);
+            let _ = cr.fill();
+        }
+
+        // 2. Isi panel + klip konten pola manga
+        cr.save().ok();
+        path_koma(
+            cr,
+            x,
+            y,
+            w,
+            h,
+            opsi.potong_kanan_atas,
+            opsi.potong_kiri_bawah,
+            opsi.potong_lain,
+        );
+        cr.clip();
+
+        if let Some((ar, ag, ab)) = opsi.gradien_akun {
+            let pat = gtk::cairo::LinearGradient::new(x, y, x + w, y + h);
+            pat.add_color_stop_rgb(0.0, 0.078, 0.078, 0.098);
+            pat.add_color_stop_rgb(0.55, ar * 0.92 + 0.05, ag * 0.92 + 0.05, ab * 0.92 + 0.05);
+            pat.add_color_stop_rgb(1.0, 0.063, 0.063, 0.082);
+            let _ = cr.set_source(&pat);
+            cr.rectangle(x, y, w, h);
+            let _ = cr.fill();
+        } else {
+            let bg = if opsi.latar_sekunder {
+                tok.kartu_sekunder
+            } else {
+                tok.kartu_utama
+            };
+            cr.set_source_rgb(bg.0, bg.1, bg.2);
+            cr.rectangle(x, y, w, h);
+            let _ = cr.fill();
+        }
+
+        // 3. Speedlines radiasi manga
+        if let Some((sr, sg, sb)) = opsi.speedlines_warna {
+            let cx = x + w * 0.54;
+            let cy = y + h * 0.44;
+            let r_outer = w.max(h) * 0.85;
+            let jumlah = 28;
+            for i in 0..jumlah {
+                let sudut = (i as f64) * TAU / (jumlah as f64) + if i % 3 == 0 { 0.04 } else { -0.02 };
+                let frak = match i % 4 {
+                    0 => 0.28,
+                    1 => 0.18,
+                    2 => 0.24,
+                    _ => 0.14,
+                };
+                let r_in = r_outer * (1.0 - frak);
+                cr.set_source_rgba(sr, sg, sb, if i % 2 == 0 { opsi.speedlines_alpha } else { opsi.speedlines_alpha * 0.55 });
+                cr.set_line_width(if i % 3 == 0 { 2.0 } else { 1.0 });
+                cr.move_to(cx + r_in * sudut.cos(), cy + r_in * sudut.sin());
+                cr.line_to(cx + r_outer * sudut.cos(), cy + r_outer * sudut.sin());
+                let _ = cr.stroke();
+            }
+        }
+
+        // 4. Halftone corner fade
+        if opsi.halftone_pojok {
+            let step = 8.5;
+            let area_w = w * 0.72;
+            let area_h = h * 0.72;
+            let asal_x = x + w - area_w;
+            let rows = (area_h / step) as i32;
+            let cols = (area_w / step) as i32;
+            let dot_col = if opsi.gradien_akun.is_some() {
+                (1.0, 1.0, 1.0)
+            } else {
+                tok.tinta_panel
+            };
+            for r in 0..=rows {
+                let py = y + 3.0 + (r as f64) * step;
+                let fy = (1.0 - ((py - y) / h)).clamp(0.0, 1.0);
+                if fy <= 0.12 {
+                    continue;
+                }
+                let off_x = if r % 2 == 1 { step * 0.5 } else { 0.0 };
+                for c in 0..=cols {
+                    let px = asal_x + (c as f64) * step + off_x;
+                    if px > x + w - 3.0 {
+                        continue;
+                    }
+                    let fx = ((px - x) / w).clamp(0.0, 1.0);
+                    let skala = (fx * fy).clamp(0.0, 1.0);
+                    if skala > 0.15 {
+                        cr.set_source_rgba(dot_col.0, dot_col.1, dot_col.2, opsi.halftone_alpha * skala);
+                        cr.arc(px, py, 1.15 * (0.55 + 0.65 * skala), 0.0, TAU);
+                        let _ = cr.fill();
+                    }
+                }
+            }
+        }
+        cr.restore().ok();
+
+        // 5. Border tinta tebal
+        if opsi.tebal_garis > 0.1 {
+            path_koma(
+                cr,
+                x,
+                y,
+                w,
+                h,
+                opsi.potong_kanan_atas,
+                opsi.potong_kiri_bawah,
+                opsi.potong_lain,
+            );
+            let brd = if opsi.sorot_aksen {
+                tok.aksen_utama
+            } else {
+                tok.tinta_panel
+            };
+            cr.set_source_rgb(brd.0, brd.1, brd.2);
+            cr.set_line_width(opsi.tebal_garis);
+            let _ = cr.stroke();
+        }
+    });
+
+    isi.set_margin_bottom((opsi.jarak_bayangan + 2.0) as i32);
+    isi.set_margin_end((opsi.jarak_bayangan + 2.0) as i32);
+    kanvas.set_hexpand(true);
+    kanvas.set_vexpand(false);
+    overlay.set_vexpand(false);
+    overlay.set_child(Some(&kanvas));
+    overlay.add_overlay(isi);
+    overlay.set_measure_overlay(isi, true);
+    overlay
+}
+
+#[derive(Clone, Copy)]
+pub enum GayaOctagon {
+    Standar,
+    AksenMerah,
+    AksenBiru,
+    Sekunder,
+}
+
+pub fn buat_tombol_segidelapan(
+    konteks: &Rc<KonteksApp>,
+    simbol: &str,
+    gaya: GayaOctagon,
+    ukuran: i32,
+    aktif: bool,
+    tooltip: &str,
+) -> gtk::Button {
+    let btn = gtk::Button::new();
+    btn.add_css_class("btn-transparan");
+    btn.set_size_request(ukuran + 3, ukuran + 3);
+    btn.set_sensitive(aktif);
+    btn.set_tooltip_text(Some(tooltip));
+
+    let ov = gtk::Overlay::new();
+    ov.set_size_request(ukuran + 3, ukuran + 3);
+
+    let area = gtk::DrawingArea::new();
+    area.set_content_width(ukuran + 3);
+    area.set_content_height(ukuran + 3);
+    let ctx_c = konteks.clone();
+    area.set_draw_func(move |_a, cr, lw, lh| {
+        let peng = ctx_c.brankas.muat_pengaturan();
+        let tok = token_canvas(apakah_tema_gelap(peng.mode_tema));
+        let sz = (lw.min(lh) as f64) - 3.5;
+        let potong = (sz * 0.23).clamp(6.0, 12.0);
+
+        if aktif {
+            path_segidelapan(cr, 3.0, 3.0, sz, sz, potong);
+            cr.set_source_rgb(tok.bayangan_manga.0, tok.bayangan_manga.1, tok.bayangan_manga.2);
+            let _ = cr.fill();
+        }
+
+        path_segidelapan(cr, 1.0, 1.0, sz, sz, potong);
+        let fill = match gaya {
+            GayaOctagon::Standar | GayaOctagon::AksenBiru => tok.kartu_utama,
+            GayaOctagon::Sekunder => tok.kartu_sekunder,
+            GayaOctagon::AksenMerah => tok.aksen_utama,
+        };
+        cr.set_source_rgb(fill.0, fill.1, fill.2);
+        let _ = cr.fill_preserve();
+
+        let brd = if aktif { tok.tinta_panel } else { tok.batas_halus };
+        cr.set_source_rgb(brd.0, brd.1, brd.2);
+        cr.set_line_width(1.7);
+        let _ = cr.stroke();
+    });
+
+    let gelap = apakah_tema_gelap(konteks.brankas.muat_pengaturan().mode_tema);
+    let lbl = gtk::Label::new(Some(simbol));
+    lbl.set_halign(gtk::Align::Center);
+    lbl.set_valign(gtk::Align::Center);
+    lbl.set_margin_end(2);
+    lbl.set_margin_bottom(2);
+    let prov = gtk::CssProvider::new();
+    let gaya_css = if !aktif {
+        "label { font-size: 16px; font-weight: 900; opacity: 0.35; }"
+    } else {
+        match gaya {
+            GayaOctagon::AksenMerah => "label { color: #FFFFFF; font-size: 16px; font-weight: 900; }",
+            GayaOctagon::AksenBiru => {
+                if gelap {
+                    "label { color: #6CA6CD; font-size: 20px; font-weight: 900; }"
+                } else {
+                    "label { color: #1D4E89; font-size: 20px; font-weight: 900; }"
+                }
+            }
+            _ => {
+                if gelap {
+                    "label { color: #F5F0E4; font-size: 16px; font-weight: 900; }"
+                } else {
+                    "label { color: #0B0B0E; font-size: 16px; font-weight: 900; }"
+                }
+            }
+        }
+    };
+    prov.load_from_string(gaya_css);
+    #[allow(deprecated)]
+    lbl.style_context()
+        .add_provider(&prov, gtk::STYLE_PROVIDER_PRIORITY_USER);
+
+    ov.set_child(Some(&area));
+    ov.add_overlay(&lbl);
+    ov.set_measure_overlay(&lbl, true);
+    btn.set_child(Some(&ov));
+    btn
+}
+
+#[derive(Clone, Copy)]
+pub enum GayaLencana {
+    Merah,
+    Tinta,
+    OutlineMerah,
+}
+
+pub fn buat_lencana_miring(
+    konteks: &Rc<KonteksApp>,
+    teks: &str,
+    gaya: GayaLencana,
+) -> gtk::Overlay {
+    let ov = gtk::Overlay::new();
+    let area = gtk::DrawingArea::new();
+    area.set_can_target(false);
+
+    let ctx_c = konteks.clone();
+    area.set_draw_func(move |_a, cr, lw, lh| {
+        let peng = ctx_c.brankas.muat_pengaturan();
+        let tok = token_canvas(apakah_tema_gelap(peng.mode_tema));
+        let w = (lw as f64 - 2.0).max(12.0);
+        let h = (lh as f64 - 2.0).max(10.0);
+        path_jajar_genjang(cr, 1.0, 1.0, w, h, 7.0);
+        let fill = match gaya {
+            GayaLencana::Merah => tok.aksen_utama,
+            GayaLencana::Tinta => tok.tinta_panel,
+            GayaLencana::OutlineMerah => tok.kartu_utama,
+        };
+        cr.set_source_rgb(fill.0, fill.1, fill.2);
+        let _ = cr.fill_preserve();
+        cr.set_source_rgb(tok.tinta_panel.0, tok.tinta_panel.1, tok.tinta_panel.2);
+        cr.set_line_width(1.3);
+        let _ = cr.stroke();
+    });
+
+    let lbl = gtk::Label::new(Some(teks));
+    lbl.set_margin_start(12);
+    lbl.set_margin_end(12);
+    lbl.set_margin_top(4);
+    lbl.set_margin_bottom(4);
+    let gelap = apakah_tema_gelap(konteks.brankas.muat_pengaturan().mode_tema);
+    let prov = gtk::CssProvider::new();
+    let css = match gaya {
+        GayaLencana::Merah => "label { color: #FFFFFF; font-size: 10px; font-weight: 900; letter-spacing: 0.6px; }",
+        GayaLencana::Tinta => {
+            if gelap {
+                "label { color: #101014; font-size: 11px; font-weight: 900; letter-spacing: 0.5px; }"
+            } else {
+                "label { color: #FFFCF4; font-size: 11px; font-weight: 900; letter-spacing: 0.5px; }"
+            }
+        }
+        GayaLencana::OutlineMerah => {
+            if gelap {
+                "label { color: #E63946; font-size: 10px; font-weight: 900; letter-spacing: 0.4px; }"
+            } else {
+                "label { color: #D62828; font-size: 10px; font-weight: 900; letter-spacing: 0.4px; }"
+            }
+        }
+    };
+    prov.load_from_string(css);
+    #[allow(deprecated)]
+    lbl.style_context()
+        .add_provider(&prov, gtk::STYLE_PROVIDER_PRIORITY_USER);
+
+    area.set_hexpand(false);
+    area.set_vexpand(false);
+    ov.set_vexpand(false);
+    ov.set_valign(gtk::Align::Start);
+    ov.set_child(Some(&area));
+    ov.add_overlay(&lbl);
+    ov.set_measure_overlay(&lbl, true);
+    ov
+}
+
+pub fn buat_gelembung_bicara(
+    konteks: &Rc<KonteksApp>,
+    isi: &impl IsA<gtk::Widget>,
+) -> gtk::Overlay {
+    let ov = gtk::Overlay::new();
+    let area = gtk::DrawingArea::new();
+    area.set_can_target(false);
+
+    let ctx_c = konteks.clone();
+    area.set_draw_func(move |_a, cr, lw, lh| {
+        let peng = ctx_c.brankas.muat_pengaturan();
+        let tok = token_canvas(apakah_tema_gelap(peng.mode_tema));
+        let w = (lw as f64 - 4.0).max(20.0);
+        let h_badan = (lh as f64 - 7.0).max(12.0);
+        let p = 5.0_f64.min(w.min(h_badan) * 0.25);
+        let ekor = 5.0;
+        let e_mulai = (w * 0.14).max(p + 4.0);
+        let e_ujung = (e_mulai - ekor * 0.9).max(3.0);
+        let e_akhir = (e_mulai + ekor * 1.4).min(w - p - 4.0);
+
+        // Bayangan
+        let draw_poly = |cr: &gtk::cairo::Context, dx: f64, dy: f64| {
+            cr.new_path();
+            cr.move_to(1.0 + dx + p, 1.0 + dy);
+            cr.line_to(1.0 + dx + w - p, 1.0 + dy);
+            cr.line_to(1.0 + dx + w, 1.0 + dy + p);
+            cr.line_to(1.0 + dx + w, 1.0 + dy + h_badan - p);
+            cr.line_to(1.0 + dx + w - p, 1.0 + dy + h_badan);
+            cr.line_to(1.0 + dx + e_akhir, 1.0 + dy + h_badan);
+            cr.line_to(1.0 + dx + e_ujung, 1.0 + dy + h_badan + ekor);
+            cr.line_to(1.0 + dx + e_mulai, 1.0 + dy + h_badan);
+            cr.line_to(1.0 + dx + p, 1.0 + dy + h_badan);
+            cr.line_to(1.0 + dx, 1.0 + dy + h_badan - p);
+            cr.line_to(1.0 + dx, 1.0 + dy + p);
+            cr.close_path();
+        };
+
+        draw_poly(cr, 2.0, 2.0);
+        cr.set_source_rgb(tok.bayangan_manga.0, tok.bayangan_manga.1, tok.bayangan_manga.2);
+        let _ = cr.fill();
+
+        draw_poly(cr, 0.0, 0.0);
+        cr.set_source_rgb(tok.kartu_utama.0, tok.kartu_utama.1, tok.kartu_utama.2);
+        let _ = cr.fill_preserve();
+        cr.set_source_rgb(tok.tinta_panel.0, tok.tinta_panel.1, tok.tinta_panel.2);
+        cr.set_line_width(1.4);
+        let _ = cr.stroke();
+    });
+
+    isi.set_margin_start(11);
+    isi.set_margin_end(13);
+    isi.set_margin_top(4);
+    isi.set_margin_bottom(9);
+    area.set_hexpand(false);
+    area.set_vexpand(false);
+    ov.set_vexpand(false);
+    ov.set_valign(gtk::Align::Start);
+    ov.set_child(Some(&area));
+    ov.add_overlay(isi);
+    ov.set_measure_overlay(isi, true);
+    ov
+}
+
+pub fn buat_kontrol_segmen_manga(
+    konteks: &Rc<KonteksApp>,
+    daftar_label: &[String],
+    indeks_aktif: usize,
+    on_pilih: Rc<dyn Fn(usize)>,
+) -> gtk::Overlay {
+    let baris = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    baris.set_homogeneous(true);
+    baris.set_margin_start(5);
+    baris.set_margin_end(5);
+    baris.set_margin_top(4);
+    baris.set_margin_bottom(4);
+
+    let gelap = apakah_tema_gelap(konteks.brankas.muat_pengaturan().mode_tema);
+
+    for (idx, label) in daftar_label.iter().enumerate() {
+        let aktif = idx == indeks_aktif;
+        let btn = gtk::Button::new();
+        btn.add_css_class("btn-transparan");
+        btn.set_hexpand(true);
+        let teks = label.to_uppercase();
+        let lbl = gtk::Label::new(Some(&teks));
+        lbl.set_halign(gtk::Align::Center);
+        lbl.set_valign(gtk::Align::Center);
+        lbl.set_margin_top(7);
+        lbl.set_margin_bottom(7);
+        lbl.set_margin_start(8);
+        lbl.set_margin_end(8);
+        let prov = gtk::CssProvider::new();
+        let css = if aktif {
+            if gelap {
+                "label { color: #101014; font-size: 12px; font-weight: 900; letter-spacing: 0.4px; }"
+            } else {
+                "label { color: #FFFCF4; font-size: 12px; font-weight: 900; letter-spacing: 0.4px; }"
+            }
+        } else if gelap {
+            "label { color: #F5F0E4; font-size: 12px; font-weight: 700; letter-spacing: 0.4px; }"
+        } else {
+            "label { color: #0B0B0E; font-size: 12px; font-weight: 700; letter-spacing: 0.4px; }"
+        };
+        prov.load_from_string(css);
+        #[allow(deprecated)]
+        lbl.style_context()
+            .add_provider(&prov, gtk::STYLE_PROVIDER_PRIORITY_USER);
+
+        if aktif {
+            let area_thumb = gtk::DrawingArea::new();
+            area_thumb.set_can_target(false);
+            area_thumb.set_hexpand(true);
+            area_thumb.set_vexpand(false);
+            let ctx_c = konteks.clone();
+            area_thumb.set_draw_func(move |_a, cr, lw, lh| {
+                let p = ctx_c.brankas.muat_pengaturan();
+                let tok = token_canvas(apakah_tema_gelap(p.mode_tema));
+                path_jajar_genjang(cr, 0.0, 0.0, lw as f64, lh as f64, 8.0);
+                cr.set_source_rgb(tok.tinta_panel.0, tok.tinta_panel.1, tok.tinta_panel.2);
+                let _ = cr.fill();
+            });
+            let ov_thumb = gtk::Overlay::new();
+            ov_thumb.set_child(Some(&area_thumb));
+            ov_thumb.add_overlay(&lbl);
+            ov_thumb.set_measure_overlay(&lbl, true);
+            btn.set_child(Some(&ov_thumb));
+        } else {
+            btn.set_child(Some(&lbl));
+        }
+
+        let cb = on_pilih.clone();
+        btn.connect_clicked(move |_| cb(idx));
+        baris.append(&btn);
+    }
+
+    bungkus_panel_koma(
+        konteks,
+        &baris,
+        OpsiPanelKoma {
+            potong_kanan_atas: 10.0,
+            potong_kiri_bawah: 10.0,
+            potong_lain: 0.0,
+            jarak_bayangan: 3.0,
+            tebal_garis: 1.8,
+            latar_sekunder: true,
+            halftone_pojok: false,
+            ..Default::default()
+        },
+    )
+}
+
+pub fn buat_widget_avatar_berstatus(
     akun: &AkunMuse,
     resource: Option<&InfoResourceMuse>,
     ukuran: i32,
-) -> gtk::Box {
+    aktif_ram: bool,
+    bingkai_putih: bool,
+) -> gtk::Overlay {
+    let ov = gtk::Overlay::new();
+    ov.set_size_request(ukuran, ukuran);
+    ov.set_halign(gtk::Align::Center);
+    ov.set_valign(gtk::Align::Center);
+
     let bingkai = gtk::Box::new(gtk::Orientation::Vertical, 0);
     bingkai.set_size_request(ukuran, ukuran);
-    bingkai.set_halign(gtk::Align::Center);
-    bingkai.set_valign(gtk::Align::Center);
     bingkai.set_overflow(gtk::Overflow::Hidden);
 
     let path_lokal = resource
         .map(|r| r.path_avatar_lokal.as_str())
         .unwrap_or("")
         .trim();
+
+    let warna_bingkai = if bingkai_putih {
+        "rgba(255,255,255,0.75)"
+    } else {
+        akun.warna_penanda.hex()
+    };
 
     if !path_lokal.is_empty() && Path::new(path_lokal).exists() {
         let gambar = gtk::Picture::for_filename(path_lokal);
@@ -133,45 +698,75 @@ pub fn buat_widget_avatar(
 
         let prov = gtk::CssProvider::new();
         prov.load_from_string(&format!(
-            "* {{ border-radius: 999px; border: 2px solid {}; }}",
-            akun.warna_penanda.hex()
+            "* {{ border-radius: 999px; border: 2px solid {warna_bingkai}; }}"
         ));
         #[allow(deprecated)]
         bingkai
             .style_context()
             .add_provider(&prov, gtk::STYLE_PROVIDER_PRIORITY_USER);
-        return bingkai;
+    } else {
+        let inisial = inisial_akun(&akun.alias);
+        let (r, g, b) = akun.warna_penanda.rgb();
+        let area = gtk::DrawingArea::new();
+        area.set_content_width(ukuran);
+        area.set_content_height(ukuran);
+        area.set_draw_func(move |_area, cr, w, h| {
+            let cx = w as f64 / 2.0;
+            let cy = h as f64 / 2.0;
+            let rad = (w.min(h) as f64 / 2.0) - 2.0;
+
+            cr.arc(cx, cy, rad, 0.0, TAU);
+            cr.set_source_rgb(r, g, b);
+            let _ = cr.fill_preserve();
+            cr.set_line_width(1.8);
+            if bingkai_putih {
+                cr.set_source_rgba(1.0, 1.0, 1.0, 0.78);
+            } else {
+                cr.set_source_rgb(0.05, 0.05, 0.06);
+            }
+            let _ = cr.stroke();
+
+            cr.set_source_rgb(1.0, 1.0, 1.0);
+            cr.select_font_face("Sans", gtk::cairo::FontSlant::Normal, gtk::cairo::FontWeight::Bold);
+            cr.set_font_size((ukuran as f64 * 0.36).max(11.0));
+            if let Ok(ext) = cr.text_extents(&inisial) {
+                let tx = cx - (ext.width() / 2.0 + ext.x_bearing());
+                let ty = cy - (ext.height() / 2.0 + ext.y_bearing());
+                cr.move_to(tx, ty);
+                let _ = cr.show_text(&inisial);
+            }
+        });
+        bingkai.append(&area);
     }
 
-    let inisial = inisial_akun(&akun.alias);
-    let (r, g, b) = akun.warna_penanda.rgb();
-    let area = gtk::DrawingArea::new();
-    area.set_content_width(ukuran);
-    area.set_content_height(ukuran);
-    area.set_draw_func(move |_area, cr, w, h| {
-        let cx = w as f64 / 2.0;
-        let cy = h as f64 / 2.0;
-        let rad = (w.min(h) as f64 / 2.0) - 2.0;
+    ov.set_child(Some(&bingkai));
 
-        cr.arc(cx, cy, rad, 0.0, std::f64::consts::TAU);
-        cr.set_source_rgb(r, g, b);
-        let _ = cr.fill_preserve();
-        cr.set_line_width(2.0);
-        cr.set_source_rgb(0.08, 0.08, 0.09);
-        let _ = cr.stroke();
+    if aktif_ram {
+        let dot = gtk::DrawingArea::new();
+        dot.set_content_width(13);
+        dot.set_content_height(13);
+        dot.set_halign(gtk::Align::End);
+        dot.set_valign(gtk::Align::End);
+        dot.set_draw_func(|_a, cr, _, _| {
+            cr.arc(6.5, 6.5, 6.0, 0.0, TAU);
+            cr.set_source_rgb(1.0, 0.99, 0.96);
+            let _ = cr.fill();
+            cr.arc(6.5, 6.5, 4.2, 0.0, TAU);
+            cr.set_source_rgb(0.106, 0.420, 0.227);
+            let _ = cr.fill();
+        });
+        ov.add_overlay(&dot);
+    }
 
-        cr.set_source_rgb(1.0, 1.0, 1.0);
-        cr.select_font_face("Sans", gtk::cairo::FontSlant::Normal, gtk::cairo::FontWeight::Bold);
-        cr.set_font_size((ukuran as f64 * 0.36).max(11.0));
-        if let Ok(ext) = cr.text_extents(&inisial) {
-            let tx = cx - (ext.width() / 2.0 + ext.x_bearing());
-            let ty = cy - (ext.height() / 2.0 + ext.y_bearing());
-            cr.move_to(tx, ty);
-            let _ = cr.show_text(&inisial);
-        }
-    });
-    bingkai.append(&area);
-    bingkai
+    ov
+}
+
+pub fn buat_widget_avatar(
+    akun: &AkunMuse,
+    resource: Option<&InfoResourceMuse>,
+    ukuran: i32,
+) -> gtk::Overlay {
+    buat_widget_avatar_berstatus(akun, resource, ukuran, false, false)
 }
 
 pub fn format_durasi_singkat(dibuka_pada_millis: i64) -> String {
@@ -238,26 +833,30 @@ pub fn tampilkan_dialog_akun(konteks: &Rc<KonteksApp>, akun_lama: Option<AkunMus
         .vexpand(true)
         .build();
 
-    let akar = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    let akar = gtk::Box::new(gtk::Orientation::Vertical, 14);
     akar.set_margin_top(16);
     akar.set_margin_bottom(16);
     akar.set_margin_start(16);
     akar.set_margin_end(16);
 
-    let tag = buat_label(
+    let lencana = buat_lencana_miring(
+        konteks,
         if adalah_edit {
             "PROFIL AKUN // EDIT"
         } else {
             "PROFIL AKUN // BARU"
         },
-        &["manga-tag-merah"],
+        GayaLencana::Merah,
     );
-    tag.set_halign(gtk::Align::Start);
-    akar.append(&tag);
+    lencana.set_halign(gtk::Align::Start);
+    akar.append(&lencana);
 
     // Bagian Identitas
     let kartu_id = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    kartu_id.add_css_class("kartu-manga");
+    kartu_id.set_margin_top(14);
+    kartu_id.set_margin_bottom(14);
+    kartu_id.set_margin_start(14);
+    kartu_id.set_margin_end(14);
     kartu_id.append(&buat_label("Identitas Akun", &["subjudul-bagian"]));
 
     let entry_alias = gtk::Entry::builder()
@@ -290,11 +889,9 @@ pub fn tampilkan_dialog_akun(konteks: &Rc<KonteksApp>, akun_lama: Option<AkunMus
     kartu_id.append(&buat_label("Catatan", &["teks-sekunder"]));
     kartu_id.append(&entry_catatan);
 
-    // Warna Penanda
     kartu_id.append(&buat_label("Warna Kartu Penanda", &["teks-sekunder"]));
     let warna_terpilih = Rc::new(RefCell::new(draf.warna_penanda));
     let baris_warna = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    baris_warna.set_homogeneous(false);
     let tombol_warna: Rc<RefCell<Vec<(WarnaPenandaAkun, gtk::Button)>>> =
         Rc::new(RefCell::new(Vec::new()));
 
@@ -303,12 +900,12 @@ pub fn tampilkan_dialog_akun(konteks: &Rc<KonteksApp>, akun_lama: Option<AkunMus
         let prov = gtk::CssProvider::new();
         let sedang_ini = *warna == draf.warna_penanda;
         let gaya_border = if sedang_ini {
-            "2.5px solid #DC2626"
+            "2.5px solid #D62828"
         } else {
-            "1.5px solid #141416"
+            "1.5px solid #0B0B0E"
         };
         prov.load_from_string(&format!(
-            "button {{ background-color: {}; background-image: none; color: #FFFFFF; border: {gaya_border}; border-radius: 6px; padding: 4px 8px; font-size: 11px; font-weight: 800; }}",
+            "button {{ background-color: {}; background-image: none; color: #FFFFFF; border: {gaya_border}; border-radius: 4px; padding: 4px 8px; font-size: 11px; font-weight: 800; }}",
             warna.hex()
         ));
         #[allow(deprecated)]
@@ -327,12 +924,12 @@ pub fn tampilkan_dialog_akun(konteks: &Rc<KonteksApp>, akun_lama: Option<AkunMus
             for (cand, b) in semua_btn.borrow().iter() {
                 let prov = gtk::CssProvider::new();
                 let brd = if *cand == warna_target {
-                    "2.5px solid #DC2626"
+                    "2.5px solid #D62828"
                 } else {
-                    "1.5px solid #141416"
+                    "1.5px solid #0B0B0E"
                 };
                 prov.load_from_string(&format!(
-                    "button {{ background-color: {}; background-image: none; color: #FFFFFF; border: {brd}; border-radius: 6px; padding: 4px 8px; font-size: 11px; font-weight: 800; }}",
+                    "button {{ background-color: {}; background-image: none; color: #FFFFFF; border: {brd}; border-radius: 4px; padding: 4px 8px; font-size: 11px; font-weight: 800; }}",
                     cand.hex()
                 ));
                 #[allow(deprecated)]
@@ -342,11 +939,14 @@ pub fn tampilkan_dialog_akun(konteks: &Rc<KonteksApp>, akun_lama: Option<AkunMus
         });
     }
     kartu_id.append(&baris_warna);
-    akar.append(&kartu_id);
+    akar.append(&bungkus_panel_koma(konteks, &kartu_id, OpsiPanelKoma::default()));
 
     // Bagian Perilaku & Kantor
     let kartu_peran = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    kartu_peran.add_css_class("kartu-manga");
+    kartu_peran.set_margin_top(14);
+    kartu_peran.set_margin_bottom(14);
+    kartu_peran.set_margin_start(14);
+    kartu_peran.set_margin_end(14);
     kartu_peran.append(&buat_label("Peramban, Auto-Approve & Kantor", &["subjudul-bagian"]));
 
     let baris_combo = gtk::Box::new(gtk::Orientation::Horizontal, 10);
@@ -400,11 +1000,14 @@ pub fn tampilkan_dialog_akun(konteks: &Rc<KonteksApp>, akun_lama: Option<AkunMus
     kartu_peran.append(&dd_peran);
     kartu_peran.append(&buat_label("Keahlian Khusus Kantor", &["teks-sekunder"]));
     kartu_peran.append(&entry_keahlian);
-    akar.append(&kartu_peran);
+    akar.append(&bungkus_panel_koma(konteks, &kartu_peran, OpsiPanelKoma::default()));
 
     // Bagian Proxy Terisolasi
     let kartu_proxy = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    kartu_proxy.add_css_class("kartu-manga");
+    kartu_proxy.set_margin_top(14);
+    kartu_proxy.set_margin_bottom(14);
+    kartu_proxy.set_margin_start(14);
+    kartu_proxy.set_margin_end(14);
     kartu_proxy.append(&buat_label("Proxy Terisolasi (Per Sesi WebKit)", &["subjudul-bagian"]));
 
     let daftar_jenis = [JenisProxy::TanpaProxy, JenisProxy::Http, JenisProxy::Socks5];
@@ -515,11 +1118,14 @@ pub fn tampilkan_dialog_akun(konteks: &Rc<KonteksApp>, akun_lama: Option<AkunMus
     kartu_proxy.append(&baris_hp);
     kartu_proxy.append(&baris_auth);
     kartu_proxy.append(&baris_uji);
-    akar.append(&kartu_proxy);
+    akar.append(&bungkus_panel_koma(konteks, &kartu_proxy, OpsiPanelKoma::default()));
 
     // Bagian Import Cookie
     let kartu_cookie = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    kartu_cookie.add_css_class("kartu-manga");
+    kartu_cookie.set_margin_top(14);
+    kartu_cookie.set_margin_bottom(14);
+    kartu_cookie.set_margin_start(14);
+    kartu_cookie.set_margin_end(14);
     kartu_cookie.append(&buat_label("Import Cookie Sesi (JSON / Netscape / Header)", &["subjudul-bagian"]));
 
     let buffer_cookie = gtk::TextBuffer::new(None);
@@ -560,7 +1166,7 @@ pub fn tampilkan_dialog_akun(konteks: &Rc<KonteksApp>, akun_lama: Option<AkunMus
     baris_info_cookie.append(&lbl_info_cookie);
     baris_info_cookie.append(&btn_hapus_cookie);
     kartu_cookie.append(&baris_info_cookie);
-    akar.append(&kartu_cookie);
+    akar.append(&bungkus_panel_koma(konteks, &kartu_cookie, OpsiPanelKoma::default()));
 
     // Tombol Aksi Modal
     let baris_tombol = gtk::Box::new(gtk::Orientation::Horizontal, 10);
@@ -568,9 +1174,9 @@ pub fn tampilkan_dialog_akun(konteks: &Rc<KonteksApp>, akun_lama: Option<AkunMus
     let btn_batal = gtk::Button::with_label("Batal");
     btn_batal.add_css_class("btn-sekunder");
     let btn_simpan = gtk::Button::with_label(if adalah_edit {
-        "Simpan Perubahan"
+        "SIMPAN PERUBAHAN"
     } else {
-        "Simpan Akun"
+        "SIMPAN AKUN"
     });
     btn_simpan.add_css_class("btn-utama");
     baris_tombol.append(&btn_batal);

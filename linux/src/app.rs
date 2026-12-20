@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::f64::consts::TAU;
 use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::Duration;
@@ -12,10 +13,13 @@ use crate::inti::kripto;
 use crate::inti::model::VERSI_APLIKASI_LINUX;
 use crate::sesi::pengelola_kantor::PengelolaKantor;
 use crate::sesi::pengelola_sesi::PengelolaSesi;
-use crate::tema::terapkan_css_tema;
+use crate::tema::{apakah_tema_gelap, terapkan_css_tema, token_canvas};
 use crate::ui::beranda::HalamanBeranda;
 use crate::ui::kantor::HalamanKantor;
-use crate::ui::komponen::{buat_label, tampilkan_dialog_akun, KonteksApp};
+use crate::ui::komponen::{
+    bersihkan_kotak, buat_label, buat_lencana_miring, bungkus_panel_koma, path_jajar_genjang,
+    path_segidelapan, tampilkan_dialog_akun, GayaLencana, KonteksApp, OpsiPanelKoma,
+};
 use crate::ui::monitor::HalamanMonitor;
 use crate::ui::pengaturan::HalamanPengaturan;
 use crate::ui::sesi_ram::HalamanSesiRam;
@@ -40,11 +44,21 @@ impl TabNavigasi {
         }
     }
 
-    fn label(&self) -> &'static str {
+    fn label_kanji(&self) -> &'static str {
+        match self {
+            Self::Beranda => "ホーム",
+            Self::Monitor => "監視",
+            Self::Kantor => "オフィス",
+            Self::SesiRam => "メモリ",
+            Self::Pengaturan => "設定",
+        }
+    }
+
+    fn label_indo(&self) -> &'static str {
         match self {
             Self::Beranda => "Beranda",
             Self::Monitor => "Monitor",
-            Self::Kantor => "Kantor 3D",
+            Self::Kantor => "Kantor",
             Self::SesiRam => "Sesi & RAM",
             Self::Pengaturan => "Pengaturan",
         }
@@ -70,8 +84,8 @@ pub fn jalankan_jendela_utama(app: &gtk::Application) {
     let window = gtk::ApplicationWindow::builder()
         .application(app)
         .title(&format!("SkyMuse Management v{VERSI_APLIKASI_LINUX}"))
-        .default_width(1260)
-        .default_height(820)
+        .default_width(1080)
+        .default_height(860)
         .build();
     window.add_css_class("latar-utama");
 
@@ -86,7 +100,6 @@ pub fn jalankan_jendela_utama(app: &gtk::Application) {
         on_buka_dialog_akun: Rc::new(RefCell::new(None)),
     });
 
-    // Dialog Akun Callback
     {
         let ctx_w = Rc::downgrade(&konteks);
         *konteks.on_buka_dialog_akun.borrow_mut() = Some(Rc::new(move |akun| {
@@ -96,7 +109,6 @@ pub fn jalankan_jendela_utama(app: &gtk::Application) {
         }));
     }
 
-    // Toast Overlay
     let overlay_utama = gtk::Overlay::new();
     let stack_pin = gtk::Stack::new();
     stack_pin.set_transition_type(gtk::StackTransitionType::Crossfade);
@@ -106,7 +118,7 @@ pub fn jalankan_jendela_utama(app: &gtk::Application) {
     label_toast.add_css_class("toast-banner");
     label_toast.set_halign(gtk::Align::Center);
     label_toast.set_valign(gtk::Align::End);
-    label_toast.set_margin_bottom(22);
+    label_toast.set_margin_bottom(96);
     label_toast.set_visible(false);
     overlay_utama.add_overlay(&label_toast);
 
@@ -132,28 +144,40 @@ pub fn jalankan_jendela_utama(app: &gtk::Application) {
         }));
     }
 
-    // Halaman Utama (Sidebar + Stack 5 Tab)
-    let wadah_utama = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    // Latar Kertas Halftone Manga + Overlay Navigasi Kapsul Mengambang di Bawah
+    let overlay_konten = gtk::Overlay::new();
 
-    let sidebar = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    sidebar.add_css_class("nav-sidebar");
-    sidebar.set_width_request(210);
+    let latar_halftone = gtk::DrawingArea::new();
+    latar_halftone.set_can_target(false);
+    latar_halftone.set_hexpand(true);
+    latar_halftone.set_vexpand(true);
+    {
+        let ctx_c = konteks.clone();
+        latar_halftone.set_draw_func(move |_a, cr, w, h| {
+            let p = ctx_c.brankas.muat_pengaturan();
+            let tok = token_canvas(apakah_tema_gelap(p.mode_tema));
+            cr.set_source_rgb(tok.latar_utama.0, tok.latar_utama.1, tok.latar_utama.2);
+            let _ = cr.paint();
 
-    let tag_brand = buat_label("SKYMUSE // DESKTOP", &["manga-tag-merah"]);
-    tag_brand.set_halign(gtk::Align::Start);
-    let judul_brand = buat_label("SkyMuse", &["judul-halaman"]);
-    let sub_brand = buat_label(
-        &format!("Linux Native v{VERSI_APLIKASI_LINUX}"),
-        &["teks-sekunder"],
-    );
-    sidebar.append(&tag_brand);
-    sidebar.append(&judul_brand);
-    sidebar.append(&sub_brand);
-
-    let pemisah = gtk::Separator::new(gtk::Orientation::Horizontal);
-    pemisah.set_margin_top(6);
-    pemisah.set_margin_bottom(6);
-    sidebar.append(&pemisah);
+            if !tok.gelap {
+                let step = 12.0;
+                cr.set_source_rgba(tok.tinta_panel.0, tok.tinta_panel.1, tok.tinta_panel.2, 0.052);
+                let mut y = 4.0;
+                let mut row = 0;
+                while y < h as f64 {
+                    let off = if row % 2 == 1 { step * 0.5 } else { 0.0 };
+                    let mut x = off + 4.0;
+                    while x < w as f64 {
+                        cr.arc(x, y, 1.05, 0.0, TAU);
+                        let _ = cr.fill();
+                        x += step;
+                    }
+                    y += step;
+                    row += 1;
+                }
+            }
+        });
+    }
 
     let stack_konten = gtk::Stack::new();
     stack_konten.set_hexpand(true);
@@ -175,85 +199,219 @@ pub fn jalankan_jendela_utama(app: &gtk::Application) {
         Some(TabNavigasi::Pengaturan.id_stack()),
     );
 
+    overlay_konten.set_child(Some(&latar_halftone));
+    overlay_konten.add_overlay(&stack_konten);
+    overlay_konten.set_measure_overlay(&stack_konten, true);
+
+    // Kapsul Navigasi Mengambang di Bawah (BilahNavigasiUtama)
     let tab_aktif = Rc::new(RefCell::new(TabNavigasi::Beranda));
-    let tombol_nav: Rc<RefCell<Vec<(TabNavigasi, gtk::Button)>>> = Rc::new(RefCell::new(Vec::new()));
+    let wadah_nav_bawah = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    wadah_nav_bawah.set_halign(gtk::Align::Center);
+    wadah_nav_bawah.set_valign(gtk::Align::End);
+    wadah_nav_bawah.set_margin_bottom(14);
+    wadah_nav_bawah.set_size_request(580, -1);
 
-    for tab in [
-        TabNavigasi::Beranda,
-        TabNavigasi::Monitor,
-        TabNavigasi::Kantor,
-        TabNavigasi::SesiRam,
-        TabNavigasi::Pengaturan,
-    ] {
-        let btn = gtk::Button::with_label(tab.label());
-        if let Some(child) = btn.child().and_then(|c| c.downcast::<gtk::Label>().ok()) {
-            child.set_halign(gtk::Align::Start);
-        }
-        btn.add_css_class(if tab == TabNavigasi::Beranda {
-            "nav-item-aktif"
-        } else {
-            "nav-item"
-        });
-        sidebar.append(&btn);
-        tombol_nav.borrow_mut().push((tab, btn));
-    }
-
-    let spacer_nav = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    spacer_nav.set_vexpand(true);
-    sidebar.append(&spacer_nav);
-
-    let lbl_ringkas_sidebar = buat_label("0 Akun | 0 Sesi", &["teks-sekunder"]);
-    sidebar.append(&lbl_ringkas_sidebar);
-
-    for (tab_target, btn) in tombol_nav.borrow().iter() {
-        let t_target = *tab_target;
-        let t_aktif = tab_aktif.clone();
-        let all_btn = tombol_nav.clone();
+    let bangun_nav_bawah: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::new(RefCell::new(None));
+    {
+        let wnb = wadah_nav_bawah.clone();
+        let ctx = konteks.clone();
+        let ta = tab_aktif.clone();
         let stk = stack_konten.clone();
-        let ctx_c = konteks.clone();
-        btn.connect_clicked(move |_| {
-            *t_aktif.borrow_mut() = t_target;
-            stk.set_visible_child_name(t_target.id_stack());
-            for (tab_item, b) in all_btn.borrow().iter() {
-                b.remove_css_class("nav-item");
-                b.remove_css_class("nav-item-aktif");
-                b.remove_css_class("nav-item-kantor-aktif");
-                if *tab_item == t_target {
-                    b.add_css_class(if t_target == TabNavigasi::Kantor {
-                        "nav-item-kantor-aktif"
-                    } else {
-                        "nav-item-aktif"
+        let self_fn_ref = bangun_nav_bawah.clone();
+
+        let fn_render: Rc<dyn Fn()> = Rc::new(move || {
+            bersihkan_kotak(&wnb);
+            let sedang = *ta.borrow();
+            let gelap = apakah_tema_gelap(ctx.brankas.muat_pengaturan().mode_tema);
+
+            let baris = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+            baris.set_homogeneous(true);
+            baris.set_margin_start(10);
+            baris.set_margin_end(10);
+            baris.set_margin_top(6);
+            baris.set_margin_bottom(6);
+
+            let daftar_tab = [
+                TabNavigasi::Beranda,
+                TabNavigasi::Monitor,
+                TabNavigasi::Kantor,
+                TabNavigasi::SesiRam,
+                TabNavigasi::Pengaturan,
+            ];
+
+            for tab in daftar_tab {
+                let terpilih = tab == sedang;
+                let btn = gtk::Button::new();
+                btn.add_css_class("btn-transparan");
+                btn.set_hexpand(true);
+
+                if tab == TabNavigasi::Kantor {
+                    // Tombol Tengah Segi Delapan ala Office Octagon
+                    let ov_okt = gtk::Overlay::new();
+                    let area = gtk::DrawingArea::new();
+                    area.set_content_width(94);
+                    area.set_content_height(50);
+                    let ctx_c = ctx.clone();
+                    area.set_draw_func(move |_a, cr, lw, lh| {
+                        let p = ctx_c.brankas.muat_pengaturan();
+                        let tok = token_canvas(apakah_tema_gelap(p.mode_tema));
+                        let w = (lw as f64) - 6.0;
+                        let h = (lh as f64) - 6.0;
+                        path_segidelapan(cr, 4.0, 4.0, w, h, 10.0);
+                        cr.set_source_rgb(tok.bayangan_manga.0, tok.bayangan_manga.1, tok.bayangan_manga.2);
+                        let _ = cr.fill();
+
+                        path_segidelapan(cr, 1.5, 1.5, w, h, 10.0);
+                        let fill = if terpilih {
+                            tok.aksen_utama
+                        } else {
+                            tok.kartu_sekunder
+                        };
+                        cr.set_source_rgb(fill.0, fill.1, fill.2);
+                        let _ = cr.fill_preserve();
+                        cr.set_source_rgb(tok.tinta_panel.0, tok.tinta_panel.1, tok.tinta_panel.2);
+                        cr.set_line_width(if terpilih { 2.2 } else { 1.7 });
+                        let _ = cr.stroke();
                     });
+
+                    let col = gtk::Box::new(gtk::Orientation::Vertical, 1);
+                    col.set_valign(gtk::Align::Center);
+                    col.set_halign(gtk::Align::Center);
+                    let lbl_k = gtk::Label::new(Some(tab.label_kanji()));
+                    let lbl_i = gtk::Label::new(Some(tab.label_indo()));
+                    let prov = gtk::CssProvider::new();
+                    let css_col = if terpilih {
+                        "label { color: #FFFFFF; font-size: 11px; font-weight: 900; }"
+                    } else if gelap {
+                        "label { color: #F5F0E4; font-size: 11px; font-weight: 800; }"
+                    } else {
+                        "label { color: #0B0B0E; font-size: 11px; font-weight: 800; }"
+                    };
+                    prov.load_from_string(css_col);
+                    #[allow(deprecated)]
+                    lbl_k.style_context().add_provider(&prov, gtk::STYLE_PROVIDER_PRIORITY_USER);
+                    #[allow(deprecated)]
+                    lbl_i.style_context().add_provider(&prov, gtk::STYLE_PROVIDER_PRIORITY_USER);
+                    col.append(&lbl_k);
+                    col.append(&lbl_i);
+
+                    ov_okt.set_child(Some(&area));
+                    ov_okt.add_overlay(&col);
+                    ov_okt.set_measure_overlay(&col, true);
+                    btn.set_child(Some(&ov_okt));
                 } else {
-                    b.add_css_class("nav-item");
+                    let col = gtk::Box::new(gtk::Orientation::Vertical, 1);
+                    col.set_valign(gtk::Align::Center);
+                    col.set_halign(gtk::Align::Center);
+                    col.set_margin_top(6);
+                    col.set_margin_bottom(6);
+                    let lbl_k = gtk::Label::new(Some(tab.label_kanji()));
+                    let lbl_i = gtk::Label::new(Some(tab.label_indo()));
+                    let prov_k = gtk::CssProvider::new();
+                    let prov_i = gtk::CssProvider::new();
+                    let (col_k, col_i) = if terpilih {
+                        if gelap {
+                            ("#101014", "#101014")
+                        } else {
+                            ("#FFFCF4", "#FFFCF4")
+                        }
+                    } else if gelap {
+                        ("#B3ACA0", "#F5F0E4")
+                    } else {
+                        ("#4A463E", "#0B0B0E")
+                    };
+                    prov_k.load_from_string(&format!(
+                        "label {{ color: {col_k}; font-size: 9.5px; font-weight: 900; }}"
+                    ));
+                    prov_i.load_from_string(&format!(
+                        "label {{ color: {col_i}; font-size: 11px; font-weight: 800; }}"
+                    ));
+                    #[allow(deprecated)]
+                    lbl_k.style_context().add_provider(&prov_k, gtk::STYLE_PROVIDER_PRIORITY_USER);
+                    #[allow(deprecated)]
+                    lbl_i.style_context().add_provider(&prov_i, gtk::STYLE_PROVIDER_PRIORITY_USER);
+                    col.append(&lbl_k);
+                    col.append(&lbl_i);
+                    if terpilih {
+                        let area = gtk::DrawingArea::new();
+                        area.set_can_target(false);
+                        area.set_hexpand(true);
+                        area.set_vexpand(false);
+                        let ctx_c = ctx.clone();
+                        area.set_draw_func(move |_a, cr, lw, lh| {
+                            let p = ctx_c.brankas.muat_pengaturan();
+                            let tok = token_canvas(apakah_tema_gelap(p.mode_tema));
+                            path_jajar_genjang(cr, 1.0, 2.0, (lw as f64) - 2.0, (lh as f64) - 4.0, 8.0);
+                            cr.set_source_rgb(tok.tinta_panel.0, tok.tinta_panel.1, tok.tinta_panel.2);
+                            let _ = cr.fill();
+                        });
+                        let ov_item = gtk::Overlay::new();
+                        ov_item.set_child(Some(&area));
+                        ov_item.add_overlay(&col);
+                        ov_item.set_measure_overlay(&col, true);
+                        btn.set_child(Some(&ov_item));
+                    } else {
+                        btn.set_child(Some(&col));
+                    }
                 }
+
+                let ta_c = ta.clone();
+                let stk_c = stk.clone();
+                let ctx_c = ctx.clone();
+                let fn_c = self_fn_ref.clone();
+                btn.connect_clicked(move |_| {
+                    *ta_c.borrow_mut() = tab;
+                    stk_c.set_visible_child_name(tab.id_stack());
+                    if let Some(f) = fn_c.borrow().as_ref() {
+                        f();
+                    }
+                    ctx_c.segarkan_semua();
+                });
+                baris.append(&btn);
             }
-            ctx_c.segarkan_semua();
+
+            let kapsul = bungkus_panel_koma(
+                &ctx,
+                &baris,
+                OpsiPanelKoma {
+                    potong_kanan_atas: 14.0,
+                    potong_kiri_bawah: 14.0,
+                    potong_lain: 2.0,
+                    jarak_bayangan: 4.0,
+                    tebal_garis: 2.0,
+                    halftone_pojok: false,
+                    ..Default::default()
+                },
+            );
+            kapsul.set_hexpand(true);
+            wnb.append(&kapsul);
         });
+
+        *bangun_nav_bawah.borrow_mut() = Some(fn_render.clone());
+        fn_render();
     }
 
-    wadah_utama.append(&sidebar);
-    wadah_utama.append(&stack_konten);
+    overlay_konten.add_overlay(&wadah_nav_bawah);
 
-    // Pasang Segarkan Semua Callback
+    // Segarkan Semua Callback
     {
         let b = hal_beranda.clone();
         let m = hal_monitor.clone();
         let k = hal_kantor.clone();
         let s = hal_sesi.clone();
         let p = hal_pengaturan.clone();
-        let br = brankas.clone();
-        let ps = pengelola_sesi.clone();
-        let lbl_sb = lbl_ringkas_sidebar.clone();
+        let l_bg = latar_halftone.clone();
+        let nav_fn = bangun_nav_bawah.clone();
         *konteks.on_segarkan_semua.borrow_mut() = Some(Rc::new(move || {
+            l_bg.queue_draw();
+            if let Some(f) = nav_fn.borrow().as_ref() {
+                f();
+            }
             b.segarkan();
             m.segarkan();
             k.segarkan();
             s.segarkan();
             p.segarkan();
-            let jml_akun = br.muat_semua_akun().len();
-            let jml_sesi = ps.status_semua_sesi().len();
-            lbl_sb.set_text(&format!("{jml_akun} Akun | {jml_sesi} Sesi"));
         }));
     }
 
@@ -269,15 +427,9 @@ pub fn jalankan_jendela_utama(app: &gtk::Application) {
     {
         let m = hal_monitor.clone();
         let s = hal_sesi.clone();
-        let ps = pengelola_sesi.clone();
-        let br = brankas.clone();
-        let lbl_sb = lbl_ringkas_sidebar.clone();
         glib::timeout_add_local(Duration::from_secs(15), move || {
             m.segarkan();
             s.segarkan();
-            let jml_akun = br.muat_semua_akun().len();
-            let jml_sesi = ps.status_semua_sesi().len();
-            lbl_sb.set_text(&format!("{jml_akun} Akun | {jml_sesi} Sesi"));
             glib::ControlFlow::Continue
         });
     }
@@ -303,7 +455,7 @@ pub fn jalankan_jendela_utama(app: &gtk::Application) {
     }
 
     // PIN Gate Stack
-    stack_pin.add_named(&wadah_utama, Some("utama"));
+    stack_pin.add_named(&overlay_konten, Some("utama"));
     if pengaturan_awal.pin_aktif() {
         let gerbang = bangun_gerbang_pin(&konteks, &stack_pin);
         stack_pin.add_named(&gerbang, Some("pin"));
@@ -312,7 +464,6 @@ pub fn jalankan_jendela_utama(app: &gtk::Application) {
         stack_pin.set_visible_child_name("utama");
     }
 
-    // Pastikan sesi ditidurkan bersih saat window ditutup
     {
         let ps = pengelola_sesi.clone();
         window.connect_close_request(move |_| {
@@ -331,15 +482,18 @@ fn bangun_gerbang_pin(konteks: &Rc<KonteksApp>, stack_pin: &gtk::Stack) -> gtk::
     luar.set_valign(gtk::Align::Center);
     luar.set_halign(gtk::Align::Center);
 
-    let kartu = gtk::Box::new(gtk::Orientation::Vertical, 12);
-    kartu.add_css_class("kartu-manga");
-    kartu.set_width_request(360);
+    let isi = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    isi.set_margin_top(20);
+    isi.set_margin_bottom(20);
+    isi.set_margin_start(20);
+    isi.set_margin_end(20);
+    isi.set_width_request(360);
 
-    let tag = buat_label("BRANKAS TERKUNCI", &["manga-tag-merah"]);
+    let tag = buat_lencana_miring(konteks, "BRANKAS TERKUNCI", GayaLencana::Merah);
     tag.set_halign(gtk::Align::Start);
-    kartu.append(&tag);
-    kartu.append(&buat_label("Masukkan PIN SkyMuse", &["subjudul-bagian"]));
-    kartu.append(&buat_label(
+    isi.append(&tag);
+    isi.append(&buat_label("Masukkan PIN SkyMuse", &["subjudul-bagian"]));
+    isi.append(&buat_label(
         "Brankas akun dilindungi PIN. Masukkan PIN untuk membuka sesi Linux.",
         &["teks-sekunder"],
     ));
@@ -350,13 +504,13 @@ fn bangun_gerbang_pin(konteks: &Rc<KonteksApp>, stack_pin: &gtk::Stack) -> gtk::
         .build();
     let lbl_err = buat_label("", &["teks-merah"]);
     lbl_err.set_visible(false);
-    let btn_buka = gtk::Button::with_label("Buka Brankas");
+    let btn_buka = gtk::Button::with_label("BUKA BRANKAS");
     btn_buka.add_css_class("btn-utama");
 
-    kartu.append(&e_pin);
-    kartu.append(&lbl_err);
-    kartu.append(&btn_buka);
-    luar.append(&kartu);
+    isi.append(&e_pin);
+    isi.append(&lbl_err);
+    isi.append(&btn_buka);
+    luar.append(&bungkus_panel_koma(konteks, &isi, OpsiPanelKoma::default()));
 
     let buka_aksi: Rc<dyn Fn()> = {
         let ctx = konteks.clone();

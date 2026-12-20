@@ -7,6 +7,7 @@ pub struct EntriCookieTerurai {
     pub domain: String,
     pub jalur: String,
     pub aman: bool,
+    pub http_only: bool,
     pub kedaluwarsa_detik: Option<i64>,
     pub nama: String,
     pub nilai: String,
@@ -19,6 +20,8 @@ struct CookieJsonDto {
     domain: Option<String>,
     path: Option<String>,
     secure: Option<bool>,
+    #[serde(rename = "httpOnly")]
+    http_only: Option<bool>,
     #[serde(rename = "expirationDate")]
     expiration_date: Option<f64>,
 }
@@ -42,6 +45,7 @@ pub fn urai_cookie_mentah(mentah: &str) -> Vec<EntriCookieTerurai> {
                         domain: c.domain.unwrap_or_else(|| ".muse.ai".to_string()),
                         jalur: c.path.unwrap_or_else(|| "/".to_string()),
                         aman: c.secure.unwrap_or(true),
+                        http_only: c.http_only.unwrap_or(false),
                         kedaluwarsa_detik: c.expiration_date.map(|v| v.round() as i64),
                         nama,
                         nilai,
@@ -53,7 +57,12 @@ pub fn urai_cookie_mentah(mentah: &str) -> Vec<EntriCookieTerurai> {
 
     let mut hasil = Vec::new();
     for baris in trimmed.lines() {
-        let b = baris.trim();
+        let mut b = baris.trim();
+        let mut http_only_ns = false;
+        if let Some(rest) = b.strip_prefix("#HttpOnly_") {
+            http_only_ns = true;
+            b = rest.trim();
+        }
         if b.is_empty() || b.starts_with('#') {
             continue;
         }
@@ -66,6 +75,7 @@ pub fn urai_cookie_mentah(mentah: &str) -> Vec<EntriCookieTerurai> {
                     domain: kolom[0].trim().to_string(),
                     jalur: kolom[2].trim().to_string(),
                     aman: kolom[3].trim().eq_ignore_ascii_case("TRUE"),
+                    http_only: http_only_ns,
                     kedaluwarsa_detik: kolom[4].trim().parse::<i64>().ok(),
                     nama: nama.to_string(),
                     nilai: nilai.to_string(),
@@ -84,6 +94,7 @@ pub fn urai_cookie_mentah(mentah: &str) -> Vec<EntriCookieTerurai> {
                         domain: ".muse.ai".to_string(),
                         jalur: "/".to_string(),
                         aman: true,
+                        http_only: false,
                         kedaluwarsa_detik: None,
                         nama: nama.to_string(),
                         nilai: nilai.to_string(),

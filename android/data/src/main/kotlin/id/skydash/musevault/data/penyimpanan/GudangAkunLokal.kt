@@ -30,6 +30,7 @@ import java.util.UUID
 
 class GudangAkunLokal(
     private val penyimpan: PenyimpanTerenkripsi,
+    private val pengekstrakCookieAkun: ((AkunMuse) -> String?)? = null,
 ) : GudangAkun, PengelolaPengaturan, PengelolaCadangan {
 
     private val json = Json {
@@ -233,7 +234,19 @@ class GudangAkunLokal(
             is Hasil.Sukses -> ambil.data
             is Hasil.Gagal -> return Hasil.Gagal(ambil.kesalahan)
         }
-        val dto = BrankasAkunDto(daftarAkun = daftar.map { it.toDto() })
+        val sekarang = System.currentTimeMillis()
+        val daftarDiperkaya = daftar.map { akun ->
+            val cookieLive = pengekstrakCookieAkun?.invoke(akun)?.takeIf { it.isNotBlank() }
+            if (cookieLive != null) {
+                akun.copy(
+                    cookieSesiMentah = cookieLive,
+                    cookieSesiVersi = maxOf(akun.cookieSesiVersi + 1L, sekarang),
+                )
+            } else {
+                akun
+            }
+        }
+        val dto = BrankasAkunDto(daftarAkun = daftarDiperkaya.map { it.toDto() })
         val teksJson = json.encodeToString(dto)
         KriptoCadangan.enkripsiPayload(teksJson, kataSandi)
     }.fold(

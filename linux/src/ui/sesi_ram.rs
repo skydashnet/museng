@@ -4,13 +4,15 @@ use gtk::prelude::*;
 
 use crate::data::telemetri;
 use crate::ui::komponen::{
-    bersihkan_kotak, buat_label, buat_widget_avatar, format_durasi_singkat, waktu_relatif_terakhir,
-    KonteksApp,
+    bersihkan_kotak, buat_label, buat_lencana_miring, buat_tombol_segidelapan,
+    buat_widget_avatar_berstatus, bungkus_panel_koma, format_durasi_singkat,
+    waktu_relatif_terakhir, GayaLencana, GayaOctagon, KonteksApp, OpsiPanelKoma,
 };
 
 pub struct HalamanSesiRam {
     pub widget: gtk::Box,
     konteks: Rc<KonteksApp>,
+    lbl_tab_ram: gtk::Label,
     lbl_ringkasan: gtk::Label,
     kotak_aktif: gtk::Box,
     kotak_profil: gtk::Box,
@@ -18,66 +20,105 @@ pub struct HalamanSesiRam {
 
 impl HalamanSesiRam {
     pub fn baru(konteks: &Rc<KonteksApp>) -> Rc<Self> {
-        let widget = gtk::Box::new(gtk::Orientation::Vertical, 14);
-        widget.set_margin_top(18);
-        widget.set_margin_bottom(18);
-        widget.set_margin_start(18);
-        widget.set_margin_end(18);
-
-        let header = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-        let kol_h = gtk::Box::new(gtk::Orientation::Vertical, 4);
-        kol_h.set_hexpand(true);
-        let tag = buat_label("MANAJER PROSES // SESI & RAM", &["manga-tag-merah"]);
-        tag.set_halign(gtk::Align::Start);
-        kol_h.append(&tag);
-        kol_h.append(&buat_label("Sesi Aktif & Memori", &["judul-halaman"]));
-
-        let btn_bebaskan = gtk::Button::with_label("Tidurkan Semua Sesi");
-        btn_bebaskan.add_css_class("btn-utama");
-        btn_bebaskan.set_valign(gtk::Align::Center);
-        let btn_segarkan = gtk::Button::with_label("Segarkan");
-        btn_segarkan.add_css_class("btn-sekunder");
-        btn_segarkan.set_valign(gtk::Align::Center);
-
-        header.append(&kol_h);
-        header.append(&btn_bebaskan);
-        header.append(&btn_segarkan);
-        widget.append(&header);
+        let widget = gtk::Box::new(gtk::Orientation::Vertical, 0);
 
         let scroll = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Never)
             .vexpand(true)
             .build();
-        let isi = gtk::Box::new(gtk::Orientation::Vertical, 14);
-        isi.set_margin_bottom(24);
 
-        let kartu_ringkas = gtk::Box::new(gtk::Orientation::Vertical, 4);
-        kartu_ringkas.add_css_class("kartu-manga");
-        kartu_ringkas.append(&buat_label("RINGKASAN PROSES WEBKIT LINUX", &["subjudul-bagian"]));
+        let pembungkus = gtk::Box::new(gtk::Orientation::Vertical, 16);
+        pembungkus.set_halign(gtk::Align::Center);
+        pembungkus.set_size_request(860, -1);
+        pembungkus.set_margin_top(18);
+        pembungkus.set_margin_bottom(108);
+        pembungkus.set_margin_start(20);
+        pembungkus.set_margin_end(20);
+
+        // Header persis LayarSesiRam.kt
+        let header = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        let kol_h = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        kol_h.set_hexpand(true);
+        let badge = buat_lencana_miring(konteks, "メモリ SESI & RAM", GayaLencana::Merah);
+        badge.set_halign(gtk::Align::Start);
+        kol_h.append(&badge);
+        kol_h.append(&buat_label("Sesi & RAM", &["judul-halaman"]));
+
+        let tombol_kanan = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        tombol_kanan.set_valign(gtk::Align::Center);
+        let btn_segarkan = buat_tombol_segidelapan(
+            konteks,
+            "↻",
+            GayaOctagon::Standar,
+            44,
+            true,
+            "Segarkan daftar sesi",
+        );
+        let btn_tambah = buat_tombol_segidelapan(
+            konteks,
+            "+",
+            GayaOctagon::AksenBiru,
+            44,
+            true,
+            "Tambah akun baru",
+        );
+        tombol_kanan.append(&btn_segarkan);
+        tombol_kanan.append(&btn_tambah);
+
+        header.append(&kol_h);
+        header.append(&tombol_kanan);
+        pembungkus.append(&header);
+
+        // Kartu Ringkasan `X Tab di RAM` + tombol Bebaskan
+        let isi_ringkas = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        isi_ringkas.set_margin_top(16);
+        isi_ringkas.set_margin_bottom(16);
+        isi_ringkas.set_margin_start(18);
+        isi_ringkas.set_margin_end(18);
+
+        let kol_r = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        kol_r.set_hexpand(true);
+        let lbl_tab_ram = buat_label("0 Tab di RAM", &["subjudul-bagian"]);
         let lbl_ringkasan = buat_label("-", &["teks-sekunder"]);
-        kartu_ringkas.append(&lbl_ringkasan);
-        isi.append(&kartu_ringkas);
+        kol_r.append(&lbl_tab_ram);
+        kol_r.append(&lbl_ringkasan);
 
-        let kartu_aktif = gtk::Box::new(gtk::Orientation::Vertical, 8);
-        kartu_aktif.add_css_class("kartu-manga");
-        kartu_aktif.append(&buat_label("TAB & PROSES BERJALAN DI RAM", &["subjudul-bagian"]));
+        let btn_bebaskan = gtk::Button::with_label("Bebaskan");
+        btn_bebaskan.add_css_class("btn-bahaya");
+        btn_bebaskan.set_valign(gtk::Align::Center);
+        isi_ringkas.append(&kol_r);
+        isi_ringkas.append(&btn_bebaskan);
+        pembungkus.append(&bungkus_panel_koma(konteks, &isi_ringkas, OpsiPanelKoma::default()));
+
+        // Kartu Tab Aktif
+        let isi_aktif = gtk::Box::new(gtk::Orientation::Vertical, 10);
+        isi_aktif.set_margin_top(16);
+        isi_aktif.set_margin_bottom(16);
+        isi_aktif.set_margin_start(18);
+        isi_aktif.set_margin_end(18);
+        isi_aktif.append(&buat_label("Tab Aktif", &["subjudul-bagian"]));
         let kotak_aktif = gtk::Box::new(gtk::Orientation::Vertical, 8);
-        kartu_aktif.append(&kotak_aktif);
-        isi.append(&kartu_aktif);
+        isi_aktif.append(&kotak_aktif);
+        pembungkus.append(&bungkus_panel_koma(konteks, &isi_aktif, OpsiPanelKoma::default()));
 
-        let kartu_profil = gtk::Box::new(gtk::Orientation::Vertical, 8);
-        kartu_profil.add_css_class("kartu-manga");
-        kartu_profil.append(&buat_label("PENYIMPANAN COOKIE PROFIL TERISOLASI", &["subjudul-bagian"]));
+        // Kartu Cookie Tersimpan
+        let isi_profil = gtk::Box::new(gtk::Orientation::Vertical, 10);
+        isi_profil.set_margin_top(16);
+        isi_profil.set_margin_bottom(16);
+        isi_profil.set_margin_start(18);
+        isi_profil.set_margin_end(18);
+        isi_profil.append(&buat_label("Cookie Tersimpan", &["subjudul-bagian"]));
         let kotak_profil = gtk::Box::new(gtk::Orientation::Vertical, 8);
-        kartu_profil.append(&kotak_profil);
-        isi.append(&kartu_profil);
+        isi_profil.append(&kotak_profil);
+        pembungkus.append(&bungkus_panel_koma(konteks, &isi_profil, OpsiPanelKoma::default()));
 
-        scroll.set_child(Some(&isi));
+        scroll.set_child(Some(&pembungkus));
         widget.append(&scroll);
 
         let halaman = Rc::new(Self {
             widget,
             konteks: konteks.clone(),
+            lbl_tab_ram,
             lbl_ringkasan,
             kotak_aktif,
             kotak_profil,
@@ -95,6 +136,10 @@ impl HalamanSesiRam {
             let ctx = konteks.clone();
             btn_segarkan.connect_clicked(move |_| ctx.segarkan_semua());
         }
+        {
+            let ctx = konteks.clone();
+            btn_tambah.connect_clicked(move |_| ctx.buka_dialog_akun(None));
+        }
 
         halaman.segarkan();
         halaman
@@ -107,9 +152,10 @@ impl HalamanSesiRam {
         let sys = telemetri::ukur_telemetri_sistem();
         let total_rss: f32 = sesi_map.values().map(|s| s.ram_rss_mb).sum();
 
+        self.lbl_tab_ram
+            .set_text(&format!("{} Tab di RAM", sesi_map.len()));
         self.lbl_ringkasan.set_text(&format!(
-            "{} sesi WebKit aktif | WebKit RSS: {:.1} MB | Proses Utama: {:.1} MB | RAM Sistem: {:.1}/{:.1} GB ({}%)",
-            sesi_map.len(),
+            "WebKit {:.1} MB • Proses {:.1} MB • RAM {:.1}/{:.1} GB ({}%)",
             total_rss,
             sys.rss_aplikasi_mb,
             sys.ram_terpakai_gb,
@@ -124,7 +170,7 @@ impl HalamanSesiRam {
             .collect();
         if akun_aktif.is_empty() {
             self.kotak_aktif.append(&buat_label(
-                "Tidak ada proses WebKit aktif saat ini (0 MB beban sesi).",
+                "Tidak ada proses WebKit aktif saat ini.",
                 &["teks-sekunder"],
             ));
         } else {
@@ -132,29 +178,32 @@ impl HalamanSesiRam {
                 let st = &sesi_map[&akun.id];
                 let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
                 row.add_css_class("kartu-sekunder");
-                row.append(&buat_widget_avatar(akun, peta_res.get(&akun.id), 36));
+                row.append(&buat_widget_avatar_berstatus(
+                    akun,
+                    peta_res.get(&akun.id),
+                    38,
+                    true,
+                    false,
+                ));
 
                 let info = gtk::Box::new(gtk::Orientation::Vertical, 2);
                 info.set_hexpand(true);
                 info.append(&buat_label(&akun.alias, &["subjudul-bagian"]));
-                let teks_stat = format!(
-                    "Durasi: {} | RSS: {:.1} MB | Status: {} | URL: {}",
-                    format_durasi_singkat(st.dibuka_pada_millis),
-                    st.ram_rss_mb,
-                    if st.jendela_terbuka {
-                        "Jendela Terbuka"
-                    } else {
-                        "Hangat di Latar"
-                    },
-                    if st.url_terkini.is_empty() {
-                        &akun.url_awal
-                    } else {
-                        &st.url_terkini
-                    }
-                );
-                info.append(&buat_label(&teks_stat, &["teks-sekunder"]));
+                info.append(&buat_label(
+                    &format!(
+                        "Durasi: {} • RSS {:.1} MB • {}",
+                        format_durasi_singkat(st.dibuka_pada_millis),
+                        st.ram_rss_mb,
+                        if st.jendela_terbuka {
+                            "Terbuka"
+                        } else {
+                            "Hangat di RAM"
+                        }
+                    ),
+                    &["teks-sekunder"],
+                ));
 
-                let btn_buka = gtk::Button::with_label("Fokus");
+                let btn_buka = gtk::Button::with_label("Buka");
                 btn_buka.add_css_class("btn-utama");
                 btn_buka.set_valign(gtk::Align::Center);
                 {
@@ -166,7 +215,7 @@ impl HalamanSesiRam {
                     });
                 }
 
-                let btn_tutup = gtk::Button::with_label("Tidurkan");
+                let btn_tutup = gtk::Button::with_label("Tutup");
                 btn_tutup.add_css_class("btn-bahaya");
                 btn_tutup.set_valign(gtk::Align::Center);
                 {
@@ -196,21 +245,27 @@ impl HalamanSesiRam {
             for akun in &semua_akun {
                 let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
                 row.add_css_class("kartu-sekunder");
-                row.append(&buat_widget_avatar(akun, peta_res.get(&akun.id), 36));
+                row.append(&buat_widget_avatar_berstatus(
+                    akun,
+                    peta_res.get(&akun.id),
+                    38,
+                    sesi_map.contains_key(&akun.id),
+                    false,
+                ));
 
                 let info = gtk::Box::new(gtk::Orientation::Vertical, 2);
                 info.set_hexpand(true);
                 info.append(&buat_label(&akun.alias, &["subjudul-bagian"]));
                 info.append(&buat_label(
                     &format!(
-                        "{}x dibuka - Terakhir {}",
+                        "{}x dibuka • Dibuka {}",
                         akun.jumlah_dibuka,
                         waktu_relatif_terakhir(akun.terakhir_dibuka_millis)
                     ),
                     &["teks-sekunder"],
                 ));
 
-                let btn_reset = gtk::Button::with_label("Reset Cookie");
+                let btn_reset = gtk::Button::with_label("Reset");
                 btn_reset.add_css_class("btn-sekunder");
                 btn_reset.set_valign(gtk::Align::Center);
                 {

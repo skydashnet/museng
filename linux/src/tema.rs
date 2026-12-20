@@ -9,9 +9,13 @@ pub struct TokenWarnaCanvas {
     pub teks_utama: (f64, f64, f64),
     pub teks_sekunder: (f64, f64, f64),
     pub tinta_panel: (f64, f64, f64),
+    pub bayangan_manga: (f64, f64, f64),
     pub aksen_utama: (f64, f64, f64),
+    pub aksen_tint: (f64, f64, f64),
     pub batas_halus: (f64, f64, f64),
-    pub hijau_ok: (f64, f64, f64),
+    pub hijau_teks: (f64, f64, f64),
+    pub amber_teks: (f64, f64, f64),
+    pub merah_teks: (f64, f64, f64),
 }
 
 pub fn apakah_tema_gelap(mode: ModeTema) -> bool {
@@ -28,27 +32,35 @@ pub fn token_canvas(gelap: bool) -> TokenWarnaCanvas {
         TokenWarnaCanvas {
             gelap: true,
             latar_utama: (0.0, 0.0, 0.0),
-            kartu_utama: (0.05, 0.05, 0.06),
-            kartu_sekunder: (0.10, 0.10, 0.12),
-            teks_utama: (0.96, 0.96, 0.96),
-            teks_sekunder: (0.64, 0.65, 0.68),
-            tinta_panel: (0.92, 0.92, 0.94),
-            aksen_utama: (0.94, 0.27, 0.27),
-            batas_halus: (0.20, 0.21, 0.24),
-            hijau_ok: (0.13, 0.77, 0.37),
+            kartu_utama: (0.063, 0.063, 0.078),
+            kartu_sekunder: (0.102, 0.102, 0.125),
+            teks_utama: (0.961, 0.941, 0.894),
+            teks_sekunder: (0.702, 0.675, 0.627),
+            tinta_panel: (0.941, 0.918, 0.878),
+            bayangan_manga: (0.176, 0.169, 0.153),
+            aksen_utama: (0.902, 0.224, 0.275),
+            aksen_tint: (0.424, 0.651, 0.804),
+            batas_halus: (0.227, 0.220, 0.204),
+            hijau_teks: (0.298, 0.686, 0.463),
+            amber_teks: (0.914, 0.706, 0.298),
+            merah_teks: (1.0, 0.420, 0.420),
         }
     } else {
         TokenWarnaCanvas {
             gelap: false,
-            latar_utama: (0.96, 0.94, 0.90),
-            kartu_utama: (1.0, 1.0, 1.0),
-            kartu_sekunder: (0.93, 0.90, 0.85),
-            teks_utama: (0.08, 0.08, 0.09),
-            teks_sekunder: (0.40, 0.38, 0.36),
-            tinta_panel: (0.08, 0.08, 0.09),
-            aksen_utama: (0.86, 0.15, 0.15),
-            batas_halus: (0.82, 0.79, 0.74),
-            hijau_ok: (0.07, 0.50, 0.26),
+            latar_utama: (0.953, 0.929, 0.878),
+            kartu_utama: (1.0, 0.988, 0.957),
+            kartu_sekunder: (0.906, 0.875, 0.804),
+            teks_utama: (0.043, 0.043, 0.055),
+            teks_sekunder: (0.290, 0.275, 0.243),
+            tinta_panel: (0.043, 0.043, 0.055),
+            bayangan_manga: (0.043, 0.043, 0.055),
+            aksen_utama: (0.839, 0.157, 0.157),
+            aksen_tint: (0.114, 0.306, 0.537),
+            batas_halus: (0.796, 0.749, 0.651),
+            hijau_teks: (0.106, 0.420, 0.227),
+            amber_teks: (0.706, 0.325, 0.035),
+            merah_teks: (0.757, 0.071, 0.122),
         }
     }
 }
@@ -68,17 +80,18 @@ pub fn terapkan_css_tema(provider: &gtk::CssProvider, mode: ModeTema) {
         tinta,
         bayangan,
         aksen,
+        aksen_tint,
         hijau,
-        biru,
+        merah_teks,
     ) = if gelap {
         (
-            "#000000", "#0C0C0E", "#16161A", "#F5F5F7", "#9CA3AF", "#F0F0F2", "#26262C",
-            "#EF4444", "#22C55E", "#38BDF8",
+            "#000000", "#101014", "#1A1A20", "#F5F0E4", "#B3ACA0", "#F0EAE0", "#2D2B27",
+            "#E63946", "#6CA6CD", "#4CAF76", "#FF6B6B",
         )
     } else {
         (
-            "#F4EFE6", "#FFFFFF", "#EAE3D5", "#141416", "#645E56", "#141416", "#141416",
-            "#DC2626", "#128243", "#0052B4",
+            "#F3EDE0", "#FFFCF4", "#E7DFCD", "#0B0B0E", "#4A463E", "#0B0B0E", "#0B0B0E",
+            "#D62828", "#1D4E89", "#1B6B3A", "#C1121F",
         )
     };
 
@@ -98,9 +111,9 @@ window, .latar-utama {{
 }}
 .judul-halaman {{
     color: {teks_utama};
-    font-size: 26px;
+    font-size: 27px;
     font-weight: 900;
-    letter-spacing: -0.5px;
+    letter-spacing: -0.6px;
 }}
 .subjudul-bagian {{
     color: {teks_utama};
@@ -110,61 +123,67 @@ window, .latar-utama {{
 .manga-tag-merah {{
     background-color: {aksen};
     color: #FFFFFF;
+    border: 1.3px solid {tinta};
     font-size: 10px;
     font-weight: 900;
-    padding: 3px 9px;
-    border-radius: 4px;
+    padding: 2px 8px;
+    border-radius: 3px;
 }}
 .manga-tag-gelap {{
     background-color: {tinta};
     color: {bg_kartu};
     font-size: 10px;
     font-weight: 900;
-    padding: 3px 9px;
-    border-radius: 4px;
+    padding: 2px 8px;
+    border-radius: 3px;
 }}
 .kartu-manga {{
     background-color: {bg_kartu};
-    border: 2px solid {tinta};
-    border-radius: 10px;
+    border: 1.8px solid {tinta};
+    border-radius: 4px;
     box-shadow: 4px 4px 0px {bayangan};
     padding: 14px;
 }}
 .kartu-manga-aktif {{
     background-color: {bg_kartu};
-    border: 2.4px solid {aksen};
-    border-radius: 10px;
+    border: 2.2px solid {aksen};
+    border-radius: 4px;
     box-shadow: 4px 4px 0px {aksen};
     padding: 14px;
 }}
 .kartu-sekunder {{
     background-color: {bg_sekunder};
     border: 1.5px solid {tinta};
-    border-radius: 8px;
+    border-radius: 4px;
     padding: 10px;
 }}
-.kartu-fokus {{
-    background: linear-gradient(135deg, #09203F 0%, #0D3A6B 65%, #07192F 100%);
-    color: #FFFFFF;
-    border: 2.4px solid {tinta};
-    border-radius: 12px;
-    box-shadow: 6px 6px 0px {bayangan};
-    padding: 18px;
+.kartu-tracker-dalam {{
+    background-color: {bg_sekunder};
+    border: 1.5px solid {tinta};
+    border-radius: 4px;
+    padding: 10px;
 }}
-.sfx-kanji {{
-    color: rgba(255, 255, 255, 0.24);
-    font-size: 32px;
-    font-weight: 900;
+.btn-transparan, menubutton.btn-transparan > button {{
+    background-color: transparent;
+    background-image: none;
+    border: none;
+    box-shadow: none;
+    padding: 4px;
+    min-width: 0;
+    min-height: 0;
+}}
+.btn-transparan:hover {{
+    opacity: 0.90;
 }}
 .btn-utama {{
     background-color: {aksen};
     background-image: none;
     color: #FFFFFF;
-    border: 2px solid {tinta};
-    border-radius: 8px;
-    font-weight: 800;
+    border: 1.8px solid {tinta};
+    border-radius: 4px;
+    font-weight: 900;
     padding: 8px 14px;
-    box-shadow: 2px 2px 0px {bayangan};
+    box-shadow: 3px 3px 0px {bayangan};
 }}
 .btn-utama:hover {{
     opacity: 0.92;
@@ -173,89 +192,47 @@ window, .latar-utama {{
     background-color: {tinta};
     background-image: none;
     color: {bg_kartu};
-    border: 2px solid {tinta};
-    border-radius: 8px;
-    font-weight: 800;
+    border: 1.8px solid {tinta};
+    border-radius: 4px;
+    font-weight: 900;
     padding: 8px 14px;
 }}
 .btn-sekunder {{
-    background-color: {bg_sekunder};
+    background-color: {bg_kartu};
     background-image: none;
     color: {teks_utama};
     border: 1.6px solid {tinta};
-    border-radius: 8px;
-    font-weight: 700;
+    border-radius: 4px;
+    font-weight: 800;
     padding: 7px 12px;
+    box-shadow: 2.5px 2.5px 0px {bayangan};
 }}
 .btn-bahaya {{
     background-color: {bg_kartu};
     background-image: none;
-    color: {aksen};
-    border: 1.6px solid {aksen};
-    border-radius: 8px;
+    color: {merah_teks};
+    border: 1.6px solid {merah_teks};
+    border-radius: 4px;
     font-weight: 800;
     padding: 7px 12px;
-}}
-.nav-sidebar {{
-    background-color: {bg_kartu};
-    border-right: 2px solid {tinta};
-    padding: 12px;
-}}
-.nav-item {{
-    background-color: transparent;
-    background-image: none;
-    color: {teks_utama};
-    border: 1.5px solid transparent;
-    border-radius: 8px;
-    font-weight: 700;
-    padding: 10px 12px;
-}}
-.nav-item:hover {{
-    background-color: {bg_sekunder};
-}}
-.nav-item-aktif {{
-    background-color: {tinta};
-    background-image: none;
-    color: {bg_kartu};
-    border: 1.5px solid {tinta};
-    border-radius: 8px;
-    font-weight: 900;
-    padding: 10px 12px;
-}}
-.nav-item-kantor-aktif {{
-    background-color: {aksen};
-    background-image: none;
-    color: #FFFFFF;
-    border: 2px solid {tinta};
-    border-radius: 8px;
-    font-weight: 900;
-    padding: 10px 12px;
-}}
-.pill-online {{
-    background-color: {bg_kartu};
-    border: 1.6px solid {tinta};
-    border-radius: 999px;
-    padding: 4px 10px;
-    font-size: 11px;
-    font-weight: 800;
 }}
 .teks-hijau {{
     color: {hijau};
     font-weight: 800;
 }}
 .teks-biru {{
-    color: {biru};
+    color: {aksen_tint};
     font-weight: 800;
 }}
 .teks-merah {{
-    color: {aksen};
+    color: {merah_teks};
     font-weight: 800;
 }}
 .bubble-boss {{
     background-color: #141418;
     color: #FFFFFF;
     border: 2px solid {aksen};
-    border-radius: 10px;
+    border-radius: 4px;
     box-shadow: 3px 3px 0px {bayangan};
     padding: 12px;
 }}
@@ -263,7 +240,7 @@ window, .latar-utama {{
     background-color: {bg_kartu};
     color: {teks_utama};
     border: 1.8px solid {tinta};
-    border-radius: 10px;
+    border-radius: 4px;
     box-shadow: 3px 3px 0px {bayangan};
     padding: 12px;
 }}
@@ -271,7 +248,7 @@ window, .latar-utama {{
     background-color: {bg_sekunder};
     color: {teks_utama};
     border: 1.4px solid {tinta};
-    border-radius: 4px;
+    border-radius: 2px;
     padding: 2px 10px;
     font-size: 10px;
     font-weight: 900;
@@ -284,35 +261,37 @@ window, .latar-utama {{
     background-color: {tinta};
     color: {bg_kartu};
     border: 2px solid {aksen};
-    border-radius: 8px;
-    padding: 8px 14px;
+    border-radius: 4px;
+    box-shadow: 4px 4px 0px {aksen};
+    padding: 9px 16px;
     font-weight: 800;
 }}
 progressbar trough {{
-    min-height: 8px;
-    background-color: {bg_sekunder};
+    min-height: 7px;
+    background-color: {bg_kartu};
+    border: 1px solid {tinta};
     border-radius: 4px;
 }}
 progressbar.bar-hijau progress {{
-    min-height: 8px;
+    min-height: 7px;
     background-color: {hijau};
-    border-radius: 4px;
+    border-radius: 3px;
 }}
 progressbar.bar-biru progress {{
-    min-height: 8px;
-    background-color: {biru};
-    border-radius: 4px;
+    min-height: 5px;
+    background-color: {aksen_tint};
+    border-radius: 3px;
 }}
 progressbar.bar-merah progress {{
-    min-height: 8px;
+    min-height: 7px;
     background-color: {aksen};
-    border-radius: 4px;
+    border-radius: 3px;
 }}
 entry, textview {{
     background-color: {bg_sekunder};
     color: {teks_utama};
-    border: 1.5px solid {tinta};
-    border-radius: 8px;
+    border: 1.6px solid {tinta};
+    border-radius: 4px;
     padding: 6px;
 }}
 "#

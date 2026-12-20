@@ -15,7 +15,11 @@ use crate::inti::simulasi_kantor::{
     self, AktivitasKarakter, StatusKarakterKantor, StatusKucingKantor,
 };
 use crate::tema::{apakah_tema_gelap, token_canvas, TokenWarnaCanvas};
-use crate::ui::komponen::{bersihkan_kotak, buat_label, KonteksApp};
+use crate::ui::komponen::{
+    bersihkan_kotak, buat_kontrol_segmen_manga, buat_label, buat_lencana_miring,
+    buat_tombol_segidelapan, bungkus_panel_koma, GayaLencana, GayaOctagon, KonteksApp,
+    OpsiPanelKoma,
+};
 
 pub struct HalamanKantor {
     pub widget: gtk::Box,
@@ -39,7 +43,6 @@ pub struct HalamanKantor {
     kotak_transkrip: gtk::Box,
     entry_balasan: gtk::Entry,
     btn_kirim_balasan: gtk::Button,
-    btn_target_balasan: gtk::Button,
     kotak_riwayat: gtk::Box,
     scroll_transkrip: gtk::ScrolledWindow,
     jumlah_pesan_terakhir: Rc<RefCell<usize>>,
@@ -48,26 +51,42 @@ pub struct HalamanKantor {
 impl HalamanKantor {
     pub fn baru(konteks: &Rc<KonteksApp>) -> Rc<Self> {
         let widget = gtk::Box::new(gtk::Orientation::Vertical, 12);
-        widget.set_margin_top(16);
-        widget.set_margin_bottom(16);
-        widget.set_margin_start(16);
-        widget.set_margin_end(16);
+        widget.set_margin_top(18);
+        widget.set_margin_bottom(108);
+        widget.set_margin_start(20);
+        widget.set_margin_end(20);
 
-        // Header
-        let header = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-        let kol_h = gtk::Box::new(gtk::Orientation::Vertical, 3);
+        // Header Gaya Manga (`HeaderKantorManga`)
+        let header = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        let kol_h = gtk::Box::new(gtk::Orientation::Vertical, 4);
         kol_h.set_hexpand(true);
-        let tag = buat_label("STUDIO ORKESTRASI // KANTOR 3D", &["manga-tag-merah"]);
+        let tag = buat_lencana_miring(konteks, "オフィス KANTOR MUSE", GayaLencana::Merah);
         tag.set_halign(gtk::Align::Start);
         kol_h.append(&tag);
-        kol_h.append(&buat_label("Kantor Tim Muse", &["judul-halaman"]));
+        kol_h.append(&buat_label("Kantor Tim", &["judul-halaman"]));
 
+        let tombol_kanan = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        tombol_kanan.set_valign(gtk::Align::Center);
         let btn_skills = gtk::Button::with_label("Skills Library");
         btn_skills.add_css_class("btn-sekunder");
-        btn_skills.set_valign(gtk::Align::Center);
+        let btn_tambah = buat_tombol_segidelapan(
+            konteks,
+            "+",
+            GayaOctagon::AksenBiru,
+            44,
+            true,
+            "Tambah akun baru",
+        );
+        tombol_kanan.append(&btn_skills);
+        tombol_kanan.append(&btn_tambah);
         header.append(&kol_h);
-        header.append(&btn_skills);
+        header.append(&tombol_kanan);
         widget.append(&header);
+
+        {
+            let ctx = konteks.clone();
+            btn_tambah.connect_clicked(move |_| ctx.buka_dialog_akun(None));
+        }
 
         // Split utama: Kiri (Denah Kantor 3D + Pengaturan Misi), Kanan (Papan Misi + Rapat + Riwayat)
         let split = gtk::Box::new(gtk::Orientation::Horizontal, 14);
@@ -79,42 +98,107 @@ impl HalamanKantor {
             .vexpand(true)
             .width_request(500)
             .build();
-        let kol_kiri = gtk::Box::new(gtk::Orientation::Vertical, 12);
-        kol_kiri.set_margin_bottom(16);
+        let kol_kiri = gtk::Box::new(gtk::Orientation::Vertical, 14);
+        kol_kiri.set_margin_bottom(12);
 
         // Kartu Denah Kantor 3D Isometrik
         let kartu_denah = gtk::Box::new(gtk::Orientation::Vertical, 8);
-        kartu_denah.add_css_class("kartu-manga");
+        kartu_denah.set_margin_top(14);
+        kartu_denah.set_margin_bottom(14);
+        kartu_denah.set_margin_start(14);
+        kartu_denah.set_margin_end(14);
         let baris_judul_denah = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         let lbl_denah = buat_label("DENAH KANTOR 3D ISOMETRIK", &["subjudul-bagian"]);
         lbl_denah.set_hexpand(true);
-        let lbl_kucing = buat_label("Mochi si Kucing Kantor aktif", &["teks-sekunder"]);
+        let lbl_kucing = buat_label("Mochi aktif", &["teks-sekunder"]);
         baris_judul_denah.append(&lbl_denah);
         baris_judul_denah.append(&lbl_kucing);
         kartu_denah.append(&baris_judul_denah);
 
         let kanvas_kantor = gtk::DrawingArea::builder()
-            .content_height(310)
+            .content_height(300)
             .hexpand(true)
             .build();
         kartu_denah.append(&kanvas_kantor);
 
         let kotak_status_kanvas = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         kartu_denah.append(&kotak_status_kanvas);
-        kol_kiri.append(&kartu_denah);
+        kol_kiri.append(&bungkus_panel_koma(
+            konteks,
+            &kartu_denah,
+            OpsiPanelKoma::default(),
+        ));
 
         // Kartu Konfigurasi Misi Baru
         let kartu_misi = gtk::Box::new(gtk::Orientation::Vertical, 10);
-        kartu_misi.add_css_class("kartu-manga");
-        kartu_misi.append(&buat_label("BRIFING & DELEGASI BARU", &["subjudul-bagian"]));
+        kartu_misi.set_margin_top(14);
+        kartu_misi.set_margin_bottom(14);
+        kartu_misi.set_margin_start(14);
+        kartu_misi.set_margin_end(14);
 
-        // Pilihan Mode & Ronde & Konkuren
+        let mode_terpilih = Rc::new(RefCell::new(ModeKantor::DiskusiBergilir));
+        let ronde_terpilih = Rc::new(RefCell::new(2));
+        let konkuren_terpilih = Rc::new(RefCell::new(2));
+
+        // KontrolSegmen Mode (`Rapat` / `Delegasi`)
+        let wadah_segmen_mode = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let bangun_seg_mode: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::new(RefCell::new(None));
+        {
+            let ctx_m = konteks.clone();
+            let mt_m = mode_terpilih.clone();
+            let wsm = wadah_segmen_mode.clone();
+            let bsm_ref = bangun_seg_mode.clone();
+            let fn_m: Rc<dyn Fn()> = Rc::new(move || {
+                bersihkan_kotak(&wsm);
+                let labels = vec!["Rapat".to_string(), "Delegasi".to_string()];
+                let idx = match *mt_m.borrow() {
+                    ModeKantor::DiskusiBergilir => 0,
+                    ModeKantor::DelegasiParalel => 1,
+                };
+                let mt_c = mt_m.clone();
+                let bsm_c = bsm_ref.clone();
+                let seg = buat_kontrol_segmen_manga(
+                    &ctx_m,
+                    &labels,
+                    idx,
+                    Rc::new(move |i| {
+                        *mt_c.borrow_mut() = if i == 0 {
+                            ModeKantor::DiskusiBergilir
+                        } else {
+                            ModeKantor::DelegasiParalel
+                        };
+                        if let Some(f) = bsm_c.borrow().as_ref() {
+                            f();
+                        }
+                    }),
+                );
+                wsm.append(&seg);
+            });
+            *bangun_seg_mode.borrow_mut() = Some(fn_m.clone());
+            fn_m();
+        }
+        kartu_misi.append(&wadah_segmen_mode);
+
+        // Baris 3 Template Brief Cepat persis LayarKantor.kt
+        let buffer_brief = gtk::TextBuffer::new(None);
+        let baris_tpl = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        baris_tpl.set_homogeneous(true);
+        for (lbl, teks) in [
+            ("Rapat Konten", "Rancang ide konten pendek hari ini yang punya hook 3 detik pertama kuat, alur cerita padat, dan CTA jelas."),
+            ("Audit Rencana", "Evaluasi rencana kerja yang ada, cari celah kegagalan paling berisiko, lalu susun langkah perbaikan konkret."),
+            ("Riset & Hook", "Analisis topik utama secara mendalam, temukan sudut pandang unik, dan tuliskan 5 variasi judul/hook siap pakai."),
+        ] {
+            let b = gtk::Button::with_label(lbl);
+            b.add_css_class("btn-sekunder");
+            let buf_c = buffer_brief.clone();
+            b.connect_clicked(move |_| buf_c.set_text(teks));
+            baris_tpl.append(&b);
+        }
+        kartu_misi.append(&baris_tpl);
+
+        // Pilihan Ronde & Konkuren
         let baris_opsi = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         baris_opsi.set_homogeneous(true);
-
-        let opsi_mode = [ModeKantor::DiskusiBergilir, ModeKantor::DelegasiParalel];
-        let str_mode: Vec<&str> = opsi_mode.iter().map(|m| m.label_singkat()).collect();
-        let dd_mode = gtk::DropDown::from_strings(&str_mode);
 
         let opsi_ronde = [
             (1, "1 Putaran"),
@@ -129,7 +213,6 @@ impl HalamanKantor {
         let dd_slot = gtk::DropDown::from_strings(&["1 Slot Konkuren", "2 Slot Paralel"]);
         dd_slot.set_selected(1);
 
-        baris_opsi.append(&dd_mode);
         baris_opsi.append(&dd_ronde);
         baris_opsi.append(&dd_slot);
         kartu_misi.append(&baris_opsi);
@@ -138,7 +221,6 @@ impl HalamanKantor {
         kartu_misi.append(&kotak_mandor_peserta);
 
         kartu_misi.append(&buat_label("Instruksi / Topik Rapat untuk Tim", &["teks-sekunder"]));
-        let buffer_brief = gtk::TextBuffer::new(None);
         let tv_brief = gtk::TextView::with_buffer(&buffer_brief);
         tv_brief.set_wrap_mode(gtk::WrapMode::WordChar);
         let scroll_brief = gtk::ScrolledWindow::builder()
@@ -149,7 +231,7 @@ impl HalamanKantor {
         kartu_misi.append(&scroll_brief);
 
         let baris_tombol_misi = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        let btn_mulai = gtk::Button::with_label("Mulai Rapat / Misi");
+        let btn_mulai = gtk::Button::with_label("MULAI RAPAT / MISI");
         btn_mulai.add_css_class("btn-utama");
         btn_mulai.set_hexpand(true);
         let btn_henti = gtk::Button::with_label("Hentikan");
@@ -157,15 +239,26 @@ impl HalamanKantor {
         baris_tombol_misi.append(&btn_mulai);
         baris_tombol_misi.append(&btn_henti);
         kartu_misi.append(&baris_tombol_misi);
-        kol_kiri.append(&kartu_misi);
+        kol_kiri.append(&bungkus_panel_koma(
+            konteks,
+            &kartu_misi,
+            OpsiPanelKoma::default(),
+        ));
 
         // Riwayat Misi
         let kartu_riwayat = gtk::Box::new(gtk::Orientation::Vertical, 8);
-        kartu_riwayat.add_css_class("kartu-manga");
+        kartu_riwayat.set_margin_top(14);
+        kartu_riwayat.set_margin_bottom(14);
+        kartu_riwayat.set_margin_start(14);
+        kartu_riwayat.set_margin_end(14);
         kartu_riwayat.append(&buat_label("RIWAYAT RAPAT & MISI", &["subjudul-bagian"]));
         let kotak_riwayat = gtk::Box::new(gtk::Orientation::Vertical, 6);
         kartu_riwayat.append(&kotak_riwayat);
-        kol_kiri.append(&kartu_riwayat);
+        kol_kiri.append(&bungkus_panel_koma(
+            konteks,
+            &kartu_riwayat,
+            OpsiPanelKoma::default(),
+        ));
 
         scroll_kiri.set_child(Some(&kol_kiri));
         split.append(&scroll_kiri);
@@ -173,7 +266,10 @@ impl HalamanKantor {
         // Kolom Kanan: Papan Misi & Obrolan Berkelanjutan
         let kol_kanan = gtk::Box::new(gtk::Orientation::Vertical, 10);
         kol_kanan.set_hexpand(true);
-        kol_kanan.add_css_class("kartu-manga");
+        kol_kanan.set_margin_top(14);
+        kol_kanan.set_margin_bottom(14);
+        kol_kanan.set_margin_start(14);
+        kol_kanan.set_margin_end(14);
 
         let baris_papan = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         let lbl_papan = buat_label("PAPAN DISKUSI & HASIL TIM", &["subjudul-bagian"]);
@@ -201,19 +297,19 @@ impl HalamanKantor {
             .placeholder_text("Ketik arahan lanjut ke rapat atau sisipan saat berjalan...")
             .hexpand(true)
             .build();
-        let btn_kirim_balasan = gtk::Button::with_label("Kirim");
+        let btn_kirim_balasan = gtk::Button::with_label("KIRIM");
         btn_kirim_balasan.add_css_class("btn-utama");
         baris_chat.append(&btn_target_balasan);
         baris_chat.append(&entry_balasan);
         baris_chat.append(&btn_kirim_balasan);
         kol_kanan.append(&baris_chat);
 
-        split.append(&kol_kanan);
+        let panel_kanan = bungkus_panel_koma(konteks, &kol_kanan, OpsiPanelKoma::default());
+        panel_kanan.set_hexpand(true);
+        panel_kanan.set_vexpand(true);
+        split.append(&panel_kanan);
         widget.append(&split);
 
-        let mode_terpilih = Rc::new(RefCell::new(ModeKantor::DiskusiBergilir));
-        let ronde_terpilih = Rc::new(RefCell::new(2));
-        let konkuren_terpilih = Rc::new(RefCell::new(2));
         let id_mandor = Rc::new(RefCell::new(String::new()));
         let peserta_terpilih = Rc::new(RefCell::new(HashSet::new()));
         let peran_override = Rc::new(RefCell::new(HashMap::new()));
@@ -244,7 +340,6 @@ impl HalamanKantor {
             kotak_transkrip,
             entry_balasan: entry_balasan.clone(),
             btn_kirim_balasan: btn_kirim_balasan.clone(),
-            btn_target_balasan: btn_target_balasan.clone(),
             kotak_riwayat,
             scroll_transkrip,
             jumlah_pesan_terakhir,
@@ -296,16 +391,7 @@ impl HalamanKantor {
             }));
         }
 
-        // Event Dropdown Mode/Ronde/Slot
-        {
-            let mr = mode_terpilih.clone();
-            dd_mode.connect_selected_notify(move |dd| {
-                *mr.borrow_mut() = opsi_mode
-                    .get(dd.selected() as usize)
-                    .copied()
-                    .unwrap_or(ModeKantor::DiskusiBergilir);
-            });
-        }
+        // Event Dropdown Ronde/Slot
         {
             let rr = ronde_terpilih.clone();
             dd_ronde.connect_selected_notify(move |dd| {
