@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::f64::consts::TAU;
 use std::rc::Rc;
 use std::sync::mpsc;
@@ -89,6 +90,7 @@ pub fn jalankan_jendela_utama(app: &gtk::Application) {
         .build();
     window.add_css_class("latar-utama");
 
+    let (tx_relay, rx_relay) = mpsc::channel();
     let konteks = Rc::new(KonteksApp {
         brankas: brankas.clone(),
         pengelola_sesi: pengelola_sesi.clone(),
@@ -98,6 +100,9 @@ pub fn jalankan_jendela_utama(app: &gtk::Application) {
         on_segarkan_semua: Rc::new(RefCell::new(None)),
         on_toast: Rc::new(RefCell::new(None)),
         on_buka_dialog_akun: Rc::new(RefCell::new(None)),
+        anim_pos_map: Rc::new(RefCell::new(HashMap::new())),
+        relay_mobile: Rc::new(RefCell::new(None)),
+        tx_relay_perintah: tx_relay,
     });
 
     {
@@ -153,27 +158,28 @@ pub fn jalankan_jendela_utama(app: &gtk::Application) {
     latar_halftone.set_vexpand(true);
     {
         let ctx_c = konteks.clone();
-        latar_halftone.set_draw_func(move |_a, cr, w, h| {
+        let tile_halftone = gtk::cairo::ImageSurface::create(gtk::cairo::Format::ARgb32, 24, 24).ok();
+        if let Some(ref tile) = tile_halftone {
+            if let Ok(tcr) = gtk::cairo::Context::new(tile) {
+                tcr.set_source_rgba(0.043, 0.043, 0.055, 0.055);
+                for (dx, dy) in [(6.0, 6.0), (18.0, 18.0)] {
+                    tcr.arc(dx, dy, 1.05, 0.0, TAU);
+                    let _ = tcr.fill();
+                }
+            }
+        }
+        latar_halftone.set_draw_func(move |_a, cr, _w, _h| {
             let p = ctx_c.brankas.muat_pengaturan();
             let tok = token_canvas(apakah_tema_gelap(p.mode_tema));
             cr.set_source_rgb(tok.latar_utama.0, tok.latar_utama.1, tok.latar_utama.2);
             let _ = cr.paint();
 
             if !tok.gelap {
-                let step = 12.0;
-                cr.set_source_rgba(tok.tinta_panel.0, tok.tinta_panel.1, tok.tinta_panel.2, 0.052);
-                let mut y = 4.0;
-                let mut row = 0;
-                while y < h as f64 {
-                    let off = if row % 2 == 1 { step * 0.5 } else { 0.0 };
-                    let mut x = off + 4.0;
-                    while x < w as f64 {
-                        cr.arc(x, y, 1.05, 0.0, TAU);
-                        let _ = cr.fill();
-                        x += step;
-                    }
-                    y += step;
-                    row += 1;
+                if let Some(ref tile) = tile_halftone {
+                    let pat = gtk::cairo::SurfacePattern::create(tile);
+                    pat.set_extend(gtk::cairo::Extend::Repeat);
+                    let _ = cr.set_source(&pat);
+                    let _ = cr.paint();
                 }
             }
         });
@@ -182,7 +188,8 @@ pub fn jalankan_jendela_utama(app: &gtk::Application) {
     let stack_konten = gtk::Stack::new();
     stack_konten.set_hexpand(true);
     stack_konten.set_vexpand(true);
-    stack_konten.set_transition_type(gtk::StackTransitionType::Crossfade);
+    stack_konten.set_transition_type(gtk::StackTransitionType::SlideLeftRight);
+    stack_konten.set_transition_duration(240);
 
     let hal_beranda = HalamanBeranda::baru(&konteks);
     let hal_monitor = HalamanMonitor::baru(&konteks);
@@ -238,15 +245,69 @@ pub fn jalankan_jendela_utama(app: &gtk::Application) {
                 TabNavigasi::SesiRam,
                 TabNavigasi::Pengaturan,
             ];
+            let target_slot = daftar_tab.iter().position(|t| *t == sedang).unwrap_or(0) as f64;
+            let kunci_nav = "nav_bawah".to_string();
+            let pos_awal = {
+                let mut m = ctx.anim_pos_map.borrow_mut();
+                *m.entry(kunci_nav.clone()).or_insert(target_slot)
+            };
+            let pos_nav = Rc::new(RefCell::new(pos_awal));
 
-            for tab in daftar_tab {
+            let ov_lensa = gtk::Overlay::new();
+            let area_lensa = gtk::DrawingArea::new();
+            area_lensa.set_can_target(false);
+            area_lensa.set_hexpand(true);
+            area_lensa.set_vexpand(false);
+            {
+                let ctx_c = ctx.clone();
+                let pn = pos_nav.clone();
+                let ta_draw = ta.clone();
+                area_lensa.set_draw_func(move |_a, cr, lw, lh| {
+                    if *ta_draw.borrow() == TabNavigasi::Kantor {
+                        return;
+                    }
+                    let p = ctx_c.brankas.muat_pengaturan();
+                    let tok = token_canvas(apakah_tema_gelap(p.mode_tema));
+                    let inner_w = (lw as f64 - 20.0).max(50.0);
+                    let slot_w = inner_w / 5.0;
+                    let x = 10.0 + (*pn.borrow()).clamp(0.0, 4.0) * slot_w;
+                    let h = (lh as f64 - 16.0).max(16.0);
+                    path_jajar_genjang(cr, x + 4.0, 8.0, (slot_w - 8.0).max(20.0), h, 8.0);
+                    cr.set_source_rgb(tok.tinta_panel.0, tok.tinta_panel.1, tok.tinta_panel.2);
+                    let _ = cr.fill();
+                });
+            }
+
+            if (pos_awal - target_slot).abs() > 0.005 {
+                let pn = pos_nav.clone();
+                let ctx_a = ctx.clone();
+                let k_a = kunci_nav.clone();
+                let area_a = area_lensa.clone();
+                glib::timeout_add_local(Duration::from_millis(16), move || {
+                    let mut cur = *pn.borrow();
+                    let diff = target_slot - cur;
+                    if diff.abs() < 0.008 {
+                        *pn.borrow_mut() = target_slot;
+                        ctx_a.anim_pos_map.borrow_mut().insert(k_a.clone(), target_slot);
+                        area_a.queue_draw();
+                        glib::ControlFlow::Break
+                    } else {
+                        cur += diff * 0.30;
+                        *pn.borrow_mut() = cur;
+                        ctx_a.anim_pos_map.borrow_mut().insert(k_a.clone(), cur);
+                        area_a.queue_draw();
+                        glib::ControlFlow::Continue
+                    }
+                });
+            }
+
+            for (idx_tab, tab) in daftar_tab.into_iter().enumerate() {
                 let terpilih = tab == sedang;
                 let btn = gtk::Button::new();
                 btn.add_css_class("btn-transparan");
                 btn.set_hexpand(true);
 
                 if tab == TabNavigasi::Kantor {
-                    // Tombol Tengah Segi Delapan ala Office Octagon
                     let ov_okt = gtk::Overlay::new();
                     let area = gtk::DrawingArea::new();
                     area.set_content_width(94);
@@ -332,27 +393,7 @@ pub fn jalankan_jendela_utama(app: &gtk::Application) {
                     lbl_i.style_context().add_provider(&prov_i, gtk::STYLE_PROVIDER_PRIORITY_USER);
                     col.append(&lbl_k);
                     col.append(&lbl_i);
-                    if terpilih {
-                        let area = gtk::DrawingArea::new();
-                        area.set_can_target(false);
-                        area.set_hexpand(true);
-                        area.set_vexpand(false);
-                        let ctx_c = ctx.clone();
-                        area.set_draw_func(move |_a, cr, lw, lh| {
-                            let p = ctx_c.brankas.muat_pengaturan();
-                            let tok = token_canvas(apakah_tema_gelap(p.mode_tema));
-                            path_jajar_genjang(cr, 1.0, 2.0, (lw as f64) - 2.0, (lh as f64) - 4.0, 8.0);
-                            cr.set_source_rgb(tok.tinta_panel.0, tok.tinta_panel.1, tok.tinta_panel.2);
-                            let _ = cr.fill();
-                        });
-                        let ov_item = gtk::Overlay::new();
-                        ov_item.set_child(Some(&area));
-                        ov_item.add_overlay(&col);
-                        ov_item.set_measure_overlay(&col, true);
-                        btn.set_child(Some(&ov_item));
-                    } else {
-                        btn.set_child(Some(&col));
-                    }
+                    btn.set_child(Some(&col));
                 }
 
                 let ta_c = ta.clone();
@@ -360,6 +401,13 @@ pub fn jalankan_jendela_utama(app: &gtk::Application) {
                 let ctx_c = ctx.clone();
                 let fn_c = self_fn_ref.clone();
                 btn.connect_clicked(move |_| {
+                    let lama = *ta_c.borrow();
+                    let idx_lama = daftar_tab.iter().position(|t| *t == lama).unwrap_or(0);
+                    stk_c.set_transition_type(if idx_tab >= idx_lama {
+                        gtk::StackTransitionType::SlideLeft
+                    } else {
+                        gtk::StackTransitionType::SlideRight
+                    });
                     *ta_c.borrow_mut() = tab;
                     stk_c.set_visible_child_name(tab.id_stack());
                     if let Some(f) = fn_c.borrow().as_ref() {
@@ -370,9 +418,13 @@ pub fn jalankan_jendela_utama(app: &gtk::Application) {
                 baris.append(&btn);
             }
 
+            ov_lensa.set_child(Some(&area_lensa));
+            ov_lensa.add_overlay(&baris);
+            ov_lensa.set_measure_overlay(&baris, true);
+
             let kapsul = bungkus_panel_koma(
                 &ctx,
-                &baris,
+                &ov_lensa,
                 OpsiPanelKoma {
                     potong_kanan_atas: 14.0,
                     potong_kiri_bawah: 14.0,
@@ -402,6 +454,7 @@ pub fn jalankan_jendela_utama(app: &gtk::Application) {
         let p = hal_pengaturan.clone();
         let l_bg = latar_halftone.clone();
         let nav_fn = bangun_nav_bawah.clone();
+        let ctx_r = konteks.clone();
         *konteks.on_segarkan_semua.borrow_mut() = Some(Rc::new(move || {
             l_bg.queue_draw();
             if let Some(f) = nav_fn.borrow().as_ref() {
@@ -412,7 +465,39 @@ pub fn jalankan_jendela_utama(app: &gtk::Application) {
             k.segarkan();
             s.segarkan();
             p.segarkan();
+            ctx_r.perbarui_snapshot_relay();
         }));
+    }
+
+    // Mobile Relay PWA E2EE: aktifkan otomatis bila dihidupkan di Pengaturan
+    if let Err(err) = konteks.terapkan_status_relay_mobile() {
+        konteks.tampilkan_toast(&format!("Relay mobile gagal mulai: {err}"));
+    }
+    {
+        let ctx_p = konteks.clone();
+        glib::timeout_add_local(Duration::from_millis(250), move || {
+            while let Ok(perintah) = rx_relay.try_recv() {
+                match perintah.cmd.as_str() {
+                    "segarkan" => {
+                        let _ = ctx_p.pengelola_sesi.sinkronkan_kuota_semua();
+                        ctx_p.segarkan_semua();
+                    }
+                    "switch_video_ready" => match ctx_p.pengelola_sesi.buka_akun_siap_video() {
+                        Ok(ak) => {
+                            ctx_p.tampilkan_toast(&format!("Relay membuka akun siap video: {}", ak.alias));
+                            ctx_p.segarkan_semua();
+                        }
+                        Err(e) => ctx_p.tampilkan_toast(&e),
+                    },
+                    "buka" if !perintah.id_akun.is_empty() => {
+                        let _ = ctx_p.pengelola_sesi.buka_jendela_akun(&perintah.id_akun);
+                        ctx_p.segarkan_semua();
+                    }
+                    _ => {}
+                }
+            }
+            glib::ControlFlow::Continue
+        });
     }
 
     // Listener Perubahan Sesi WebKit
@@ -466,7 +551,11 @@ pub fn jalankan_jendela_utama(app: &gtk::Application) {
 
     {
         let ps = pengelola_sesi.clone();
+        let rm = konteks.relay_mobile.clone();
         window.connect_close_request(move |_| {
+            if let Some(srv) = rm.borrow_mut().take() {
+                srv.hentikan();
+            }
             ps.tidurkan_semua();
             glib::Propagation::Proceed
         });

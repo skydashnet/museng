@@ -4,8 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import id.skydash.musevault.core.Hasil
+import id.skydash.musevault.data.jaringan.SinkronWebDavDanGlimmer
 import id.skydash.musevault.data.sesi.PengekstrakCookieWebView
 import id.skydash.musevault.di.WadahAplikasi
+import id.skydash.musevault.domain.model.KonfigurasiGlimmerLokal
+import id.skydash.musevault.domain.model.KonfigurasiWebDav
 import id.skydash.musevault.domain.model.ModeTema
 import id.skydash.musevault.domain.model.PengaturanAplikasi
 import id.skydash.musevault.domain.model.StatusSesiAktif
@@ -117,6 +120,74 @@ class PengaturanViewModel(
             }
         }
     }
+
+    fun simpanPengaturanLanjutan(
+        autoHandoffKuota: Boolean,
+        webdav: KonfigurasiWebDav,
+        glimmerLokal: KonfigurasiGlimmerLokal,
+        urlRelayLinux: String,
+    ) {
+        viewModelScope.launch {
+            when (val h = wadah.kelolaPengaturan.simpanPengaturanLanjutan(autoHandoffKuota, webdav, glimmerLokal, urlRelayLinux)) {
+                is Hasil.Sukses -> _efek.emit("Pengaturan lanjutan disimpan.")
+                is Hasil.Gagal -> _efek.emit(h.kesalahan.pesan)
+            }
+        }
+    }
+
+    fun unggahWebDav(cfg: KonfigurasiWebDav, sandiMusebak: String) {
+        viewModelScope.launch {
+            val exp = withContext(Dispatchers.IO) { wadah.kelolaCadangan.ekspor(sandiMusebak) }
+            when (exp) {
+                is Hasil.Gagal -> _efek.emit(exp.kesalahan.pesan)
+                is Hasil.Sukses -> when (val up = SinkronWebDavDanGlimmer.webdavUnggah(cfg, exp.data)) {
+                    is Hasil.Sukses -> _efek.emit(up.data)
+                    is Hasil.Gagal -> _efek.emit(up.kesalahan.pesan)
+                }
+            }
+        }
+    }
+
+    fun unduhGabungWebDav(cfg: KonfigurasiWebDav, sandiMusebak: String) {
+        viewModelScope.launch {
+            when (val dl = SinkronWebDavDanGlimmer.webdavUnduh(cfg)) {
+                is Hasil.Gagal -> _efek.emit(dl.kesalahan.pesan)
+                is Hasil.Sukses -> when (val imp = wadah.kelolaCadangan.impor(dl.data, sandiMusebak, true)) {
+                    is Hasil.Sukses -> _efek.emit("${imp.data} akun digabung dari WebDAV.")
+                    is Hasil.Gagal -> _efek.emit(imp.kesalahan.pesan)
+                }
+            }
+        }
+    }
+
+    fun tesGlimmerLokal(cfg: KonfigurasiGlimmerLokal) {
+        viewModelScope.launch {
+            when (val h = SinkronWebDavDanGlimmer.ujiEndpointGlimmer(cfg)) {
+                is Hasil.Sukses -> _efek.emit(h.data)
+                is Hasil.Gagal -> _efek.emit(h.kesalahan.pesan)
+            }
+        }
+    }
+
+    fun cekRelayLinux(urlPairing: String) {
+        viewModelScope.launch {
+            when (val h = SinkronWebDavDanGlimmer.cekStatusRelayLinux(urlPairing)) {
+                is Hasil.Sukses -> _efek.emit(h.data)
+                is Hasil.Gagal -> _efek.emit(h.kesalahan.pesan)
+            }
+        }
+    }
+
+    fun switchVideoRelayLinux(urlPairing: String) {
+        viewModelScope.launch {
+            when (val h = SinkronWebDavDanGlimmer.kirimPerintahRelayLinux(urlPairing, "switch_video_ready")) {
+                is Hasil.Sukses -> _efek.emit(h.data)
+                is Hasil.Gagal -> _efek.emit(h.kesalahan.pesan)
+            }
+        }
+    }
+
+    suspend fun buatCsvTren14Hari(): String = wadah.penyimpanResourceMuse.bangunCsvTren14Hari()
 
     class Factory(private val wadah: WadahAplikasi) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")

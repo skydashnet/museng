@@ -23,6 +23,7 @@ import kotlinx.coroutines.launch
 enum class FilterBeranda(val label: String) {
     SEMUA("Semua"),
     AKTIF("Aktif"),
+    SIAP_VIDEO("Video"),
     BARU("Baru"),
 }
 
@@ -36,6 +37,7 @@ data class BerandaUiState(
     val telemetri: TelemetriSistem = TelemetriSistem(),
     val filterAktif: FilterBeranda = FilterBeranda.SEMUA,
     val jumlahAktif: Int = 0,
+    val jumlahSiapVideo: Int = 0,
     val jumlahBaru: Int = 0,
     val pesanKesalahan: String? = null,
 )
@@ -71,11 +73,19 @@ class BerandaViewModel(
     ) { daftarAkun, petaSesi, petaResource, filter, (dataTelemetri, flags) ->
         val (err, loaded, refresh) = flags
         val jumlahAktif = daftarAkun.count { petaSesi.containsKey(it.id) }
+        val jumlahSiapVideo = daftarAkun.count { akun ->
+            val r = petaResource[akun.id]
+            r == null || (r.statusAuth != "invalid" && !r.limitVideoAktif)
+        }
         val jumlahBaru = daftarAkun.count { it.jumlahDibuka == 0 }
         val tersaring = daftarAkun.filter { akun ->
             when (filter) {
                 FilterBeranda.SEMUA -> true
                 FilterBeranda.AKTIF -> petaSesi.containsKey(akun.id)
+                FilterBeranda.SIAP_VIDEO -> {
+                    val r = petaResource[akun.id]
+                    r == null || (r.statusAuth != "invalid" && !r.limitVideoAktif)
+                }
                 FilterBeranda.BARU -> akun.jumlahDibuka == 0
             }
         }
@@ -89,6 +99,7 @@ class BerandaViewModel(
             telemetri = dataTelemetri,
             filterAktif = filter,
             jumlahAktif = jumlahAktif,
+            jumlahSiapVideo = jumlahSiapVideo,
             jumlahBaru = jumlahBaru,
             pesanKesalahan = err,
         )

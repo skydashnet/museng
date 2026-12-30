@@ -28,12 +28,13 @@ impl HalamanSesiRam {
             .build();
 
         let pembungkus = gtk::Box::new(gtk::Orientation::Vertical, 16);
-        pembungkus.set_halign(gtk::Align::Center);
-        pembungkus.set_size_request(860, -1);
+        pembungkus.set_halign(gtk::Align::Fill);
+        pembungkus.set_hexpand(true);
+        pembungkus.set_size_request(320, -1);
         pembungkus.set_margin_top(18);
-        pembungkus.set_margin_bottom(108);
-        pembungkus.set_margin_start(20);
-        pembungkus.set_margin_end(20);
+        pembungkus.set_margin_bottom(132);
+        pembungkus.set_margin_start(24);
+        pembungkus.set_margin_end(24);
 
         // Header persis LayarSesiRam.kt
         let header = gtk::Box::new(gtk::Orientation::Horizontal, 12);
@@ -150,7 +151,8 @@ impl HalamanSesiRam {
         let peta_res = self.konteks.brankas.muat_semua_resource();
         let sesi_map = self.konteks.pengelola_sesi.status_semua_sesi();
         let sys = telemetri::ukur_telemetri_sistem();
-        let total_rss: f32 = sesi_map.values().map(|s| s.ram_rss_mb).sum();
+        let total_rss_raw: f32 = sesi_map.values().map(|s| s.ram_rss_mb.max(0.0)).sum();
+        let total_rss = if total_rss_raw < 0.05 { 0.0 } else { total_rss_raw };
 
         self.lbl_tab_ram
             .set_text(&format!("{} Tab di RAM", sesi_map.len()));

@@ -8,6 +8,7 @@ use gtk::{gio, glib};
 use gtk::prelude::*;
 
 use crate::data::jaringan;
+use crate::inti::fitur_muse::buat_kunci_relay_b64;
 use crate::inti::kripto;
 use crate::inti::model::{
     InfoPembaruan, ModeTema, NAMA_REPO_GITHUB, PEMILIK_REPO_GITHUB, VERSI_APLIKASI_LINUX,
@@ -30,6 +31,19 @@ pub struct HalamanPengaturan {
     lbl_pembaruan: gtk::Label,
     btn_buka_rilis: gtk::Button,
     info_pembaruan_terakhir: Rc<RefCell<Option<InfoPembaruan>>>,
+    switch_handoff: gtk::Switch,
+    entry_webdav_url: gtk::Entry,
+    entry_webdav_file: gtk::Entry,
+    entry_webdav_user: gtk::Entry,
+    entry_webdav_pass: gtk::PasswordEntry,
+    entry_glimmer_url: gtk::Entry,
+    entry_glimmer_model: gtk::Entry,
+    entry_glimmer_key: gtk::PasswordEntry,
+    switch_glimmer_aktif: gtk::Switch,
+    switch_glimmer_kantor: gtk::Switch,
+    switch_relay: gtk::Switch,
+    entry_relay_port: gtk::Entry,
+    lbl_relay_url: gtk::Label,
 }
 
 impl HalamanPengaturan {
@@ -42,12 +56,13 @@ impl HalamanPengaturan {
             .build();
 
         let pembungkus = gtk::Box::new(gtk::Orientation::Vertical, 16);
-        pembungkus.set_halign(gtk::Align::Center);
-        pembungkus.set_size_request(860, -1);
+        pembungkus.set_halign(gtk::Align::Fill);
+        pembungkus.set_hexpand(true);
+        pembungkus.set_size_request(320, -1);
         pembungkus.set_margin_top(18);
-        pembungkus.set_margin_bottom(108);
-        pembungkus.set_margin_start(20);
-        pembungkus.set_margin_end(20);
+        pembungkus.set_margin_bottom(132);
+        pembungkus.set_margin_start(24);
+        pembungkus.set_margin_end(24);
 
         let header = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         let kol_h = gtk::Box::new(gtk::Orientation::Vertical, 4);
@@ -151,6 +166,151 @@ impl HalamanPengaturan {
         isi_bak.append(&baris_bak);
         pembungkus.append(&bungkus_panel_koma(konteks, &isi_bak, OpsiPanelKoma::default()));
 
+        // 4b. Auto-Handoff Kuota Kantor
+        let isi_handoff = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        isi_handoff.set_margin_top(14);
+        isi_handoff.set_margin_bottom(14);
+        isi_handoff.set_margin_start(18);
+        isi_handoff.set_margin_end(18);
+        let kol_ho = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        kol_ho.set_hexpand(true);
+        kol_ho.append(&buat_label("Estafet Kuota Otomatis (Kantor)", &["subjudul-bagian"]));
+        kol_ho.append(&buat_label(
+            "Otomatis alihkan giliran Kantor ke akun cadangan berikutnya saat kuota habis atau kena limit video.",
+            &["teks-sekunder"],
+        ));
+        let switch_handoff = gtk::Switch::new();
+        switch_handoff.set_valign(gtk::Align::Center);
+        isi_handoff.append(&kol_ho);
+        isi_handoff.append(&switch_handoff);
+        pembungkus.append(&bungkus_panel_koma(konteks, &isi_handoff, OpsiPanelKoma::default()));
+
+        // 4c. Sinkronisasi WebDAV Terenkripsi (.musebak)
+        let isi_wd = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        isi_wd.set_margin_top(16);
+        isi_wd.set_margin_bottom(16);
+        isi_wd.set_margin_start(18);
+        isi_wd.set_margin_end(18);
+        isi_wd.append(&buat_label("Sinkronisasi WebDAV (.musebak)", &["subjudul-bagian"]));
+        isi_wd.append(&buat_label(
+            "Unggah atau gabung cadangan terenkripsi lintas perangkat via server WebDAV pribadi.",
+            &["teks-sekunder"],
+        ));
+        let entry_webdav_url = gtk::Entry::builder()
+            .placeholder_text("https://cloud.example.com/remote.php/dav/files/user/skymuse")
+            .build();
+        let entry_webdav_file = gtk::Entry::builder()
+            .placeholder_text("skymuse_backup.musebak")
+            .build();
+        let baris_wd_auth = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let entry_webdav_user = gtk::Entry::builder()
+            .placeholder_text("Username (opsional)")
+            .hexpand(true)
+            .build();
+        let entry_webdav_pass = gtk::PasswordEntry::builder()
+            .placeholder_text("Password / Token WebDAV")
+            .show_peek_icon(true)
+            .hexpand(true)
+            .build();
+        baris_wd_auth.append(&entry_webdav_user);
+        baris_wd_auth.append(&entry_webdav_pass);
+        let entry_wd_musebak_pass = gtk::PasswordEntry::builder()
+            .placeholder_text("Kata sandi enkripsi .musebak (min. 4 karakter)")
+            .show_peek_icon(true)
+            .build();
+        let baris_wd_btn = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let btn_wd_simpan = gtk::Button::with_label("Simpan");
+        btn_wd_simpan.add_css_class("btn-sekunder");
+        let btn_wd_unggah = gtk::Button::with_label("UNGGAH");
+        btn_wd_unggah.add_css_class("btn-utama");
+        let btn_wd_unduh = gtk::Button::with_label("Unduh & Gabung");
+        btn_wd_unduh.add_css_class("btn-sekunder");
+        baris_wd_btn.append(&btn_wd_simpan);
+        baris_wd_btn.append(&btn_wd_unggah);
+        baris_wd_btn.append(&btn_wd_unduh);
+        isi_wd.append(&entry_webdav_url);
+        isi_wd.append(&entry_webdav_file);
+        isi_wd.append(&baris_wd_auth);
+        isi_wd.append(&entry_wd_musebak_pass);
+        isi_wd.append(&baris_wd_btn);
+        pembungkus.append(&bungkus_panel_koma(konteks, &isi_wd, OpsiPanelKoma::default()));
+
+        // 4d. Endpoint Lokal Muse Glimmer 1.5 (muse-inference OpenAI-compatible)
+        let isi_gl = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        isi_gl.set_margin_top(16);
+        isi_gl.set_margin_bottom(16);
+        isi_gl.set_margin_start(18);
+        isi_gl.set_margin_end(18);
+        isi_gl.append(&buat_label("Endpoint Lokal Muse Glimmer 1.5", &["subjudul-bagian"]));
+        isi_gl.append(&buat_label(
+            "Hubungkan muse-inference / vLLM / llama.cpp OpenAI-compatible sebagai fallback lokal Kantor.",
+            &["teks-sekunder"],
+        ));
+        let baris_gl_sw = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        let switch_glimmer_aktif = gtk::Switch::new();
+        let switch_glimmer_kantor = gtk::Switch::new();
+        baris_gl_sw.append(&buat_label("Aktif", &["teks-utama"]));
+        baris_gl_sw.append(&switch_glimmer_aktif);
+        baris_gl_sw.append(&buat_label("Pakai fallback di Kantor", &["teks-utama"]));
+        baris_gl_sw.append(&switch_glimmer_kantor);
+        let entry_glimmer_url = gtk::Entry::builder()
+            .placeholder_text("http://127.0.0.1:8080/v1")
+            .build();
+        let entry_glimmer_model = gtk::Entry::builder()
+            .placeholder_text("Muse-Glimmer-1.5-30B")
+            .build();
+        let entry_glimmer_key = gtk::PasswordEntry::builder()
+            .placeholder_text("API Key lokal (opsional)")
+            .show_peek_icon(true)
+            .build();
+        let baris_gl_btn = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let btn_gl_simpan = gtk::Button::with_label("Simpan");
+        btn_gl_simpan.add_css_class("btn-utama");
+        let btn_gl_tes = gtk::Button::with_label("Tes Koneksi");
+        btn_gl_tes.add_css_class("btn-sekunder");
+        baris_gl_btn.append(&btn_gl_simpan);
+        baris_gl_btn.append(&btn_gl_tes);
+        isi_gl.append(&baris_gl_sw);
+        isi_gl.append(&entry_glimmer_url);
+        isi_gl.append(&entry_glimmer_model);
+        isi_gl.append(&entry_glimmer_key);
+        isi_gl.append(&baris_gl_btn);
+        pembungkus.append(&bungkus_panel_koma(konteks, &isi_gl, OpsiPanelKoma::default()));
+
+        // 4e. Mobile Relay PWA E2EE (LAN / Tailscale)
+        let isi_rm = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        isi_rm.set_margin_top(16);
+        isi_rm.set_margin_bottom(16);
+        isi_rm.set_margin_start(18);
+        isi_rm.set_margin_end(18);
+        isi_rm.append(&buat_label("Mobile Relay PWA (E2EE AES-256)", &["subjudul-bagian"]));
+        isi_rm.append(&buat_label(
+            "Pantau kuota dan ganti akun dari browser HP lewat LAN atau Tailscale terenkripsi.",
+            &["teks-sekunder"],
+        ));
+        let baris_rm = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        let switch_relay = gtk::Switch::new();
+        let entry_relay_port = gtk::Entry::builder()
+            .placeholder_text("8787")
+            .width_chars(7)
+            .build();
+        let btn_rm_terapkan = gtk::Button::with_label("TERAPKAN");
+        btn_rm_terapkan.add_css_class("btn-utama");
+        let btn_rm_kunci = gtk::Button::with_label("Putar Kunci");
+        btn_rm_kunci.add_css_class("btn-sekunder");
+        baris_rm.append(&buat_label("Aktif", &["teks-utama"]));
+        baris_rm.append(&switch_relay);
+        baris_rm.append(&buat_label("Port:", &["teks-sekunder"]));
+        baris_rm.append(&entry_relay_port);
+        baris_rm.append(&btn_rm_terapkan);
+        baris_rm.append(&btn_rm_kunci);
+        let lbl_relay_url = buat_label("Relay nonaktif.", &["teks-sekunder"]);
+        lbl_relay_url.set_selectable(true);
+        lbl_relay_url.set_wrap(true);
+        isi_rm.append(&baris_rm);
+        isi_rm.append(&lbl_relay_url);
+        pembungkus.append(&bungkus_panel_koma(konteks, &isi_rm, OpsiPanelKoma::default()));
+
         // 5. Kartu Pembaruan GitHub Releases
         let isi_upd = gtk::Box::new(gtk::Orientation::Vertical, 10);
         isi_upd.set_margin_top(16);
@@ -192,7 +352,194 @@ impl HalamanPengaturan {
             lbl_pembaruan: lbl_pembaruan.clone(),
             btn_buka_rilis: btn_buka_rilis.clone(),
             info_pembaruan_terakhir: info_pembaruan_terakhir.clone(),
+            switch_handoff: switch_handoff.clone(),
+            entry_webdav_url: entry_webdav_url.clone(),
+            entry_webdav_file: entry_webdav_file.clone(),
+            entry_webdav_user: entry_webdav_user.clone(),
+            entry_webdav_pass: entry_webdav_pass.clone(),
+            entry_glimmer_url: entry_glimmer_url.clone(),
+            entry_glimmer_model: entry_glimmer_model.clone(),
+            entry_glimmer_key: entry_glimmer_key.clone(),
+            switch_glimmer_aktif: switch_glimmer_aktif.clone(),
+            switch_glimmer_kantor: switch_glimmer_kantor.clone(),
+            switch_relay: switch_relay.clone(),
+            entry_relay_port: entry_relay_port.clone(),
+            lbl_relay_url: lbl_relay_url.clone(),
         });
+
+        {
+            let ctx = konteks.clone();
+            switch_handoff.connect_state_set(move |_, aktif| {
+                let mut p = ctx.brankas.muat_pengaturan();
+                if p.auto_handoff_kuota != aktif {
+                    p.auto_handoff_kuota = aktif;
+                    let _ = ctx.brankas.simpan_pengaturan(p);
+                }
+                glib::Propagation::Proceed
+            });
+        }
+        {
+            let hal = halaman.clone();
+            btn_wd_simpan.connect_clicked(move |_| {
+                let mut p = hal.konteks.brankas.muat_pengaturan();
+                p.webdav.url_endpoint = hal.entry_webdav_url.text().trim().to_string();
+                p.webdav.nama_file = hal.entry_webdav_file.text().trim().to_string();
+                p.webdav.nama_pengguna = hal.entry_webdav_user.text().trim().to_string();
+                p.webdav.kata_sandi = hal.entry_webdav_pass.text().to_string();
+                p.webdav.aktif = !p.webdav.url_endpoint.is_empty();
+                let _ = hal.konteks.brankas.simpan_pengaturan(p);
+                hal.konteks.tampilkan_toast("Pengaturan WebDAV disimpan.");
+            });
+        }
+        {
+            let hal = halaman.clone();
+            let e_sandi = entry_wd_musebak_pass.clone();
+            btn_wd_unggah.connect_clicked(move |_| {
+                let sandi = e_sandi.text().to_string();
+                let mut p = hal.konteks.brankas.muat_pengaturan();
+                p.webdav.url_endpoint = hal.entry_webdav_url.text().trim().to_string();
+                p.webdav.nama_file = hal.entry_webdav_file.text().trim().to_string();
+                p.webdav.nama_pengguna = hal.entry_webdav_user.text().trim().to_string();
+                p.webdav.kata_sandi = hal.entry_webdav_pass.text().to_string();
+                let _ = hal.konteks.brankas.simpan_pengaturan(p.clone());
+                let (bytes, jml) = match hal.konteks.brankas.ekspor_cadangan_bytes(&sandi) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        hal.konteks.tampilkan_toast(&e);
+                        return;
+                    }
+                };
+                let (tx, rx) = mpsc::channel();
+                std::thread::spawn(move || {
+                    let _ = tx.send(jaringan::webdav_unggah_cadangan(&p.webdav, &bytes));
+                });
+                let ctx = hal.konteks.clone();
+                glib::timeout_add_local(Duration::from_millis(80), move || match rx.try_recv() {
+                    Ok(Ok(msg)) => {
+                        ctx.tampilkan_toast(&format!("{jml} akun: {msg}"));
+                        glib::ControlFlow::Break
+                    }
+                    Ok(Err(e)) => {
+                        ctx.tampilkan_toast(&e);
+                        glib::ControlFlow::Break
+                    }
+                    Err(mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
+                    Err(mpsc::TryRecvError::Disconnected) => glib::ControlFlow::Break,
+                });
+            });
+        }
+        {
+            let hal = halaman.clone();
+            let e_sandi = entry_wd_musebak_pass.clone();
+            btn_wd_unduh.connect_clicked(move |_| {
+                let sandi = e_sandi.text().to_string();
+                let mut p = hal.konteks.brankas.muat_pengaturan();
+                p.webdav.url_endpoint = hal.entry_webdav_url.text().trim().to_string();
+                p.webdav.nama_file = hal.entry_webdav_file.text().trim().to_string();
+                p.webdav.nama_pengguna = hal.entry_webdav_user.text().trim().to_string();
+                p.webdav.kata_sandi = hal.entry_webdav_pass.text().to_string();
+                let _ = hal.konteks.brankas.simpan_pengaturan(p.clone());
+                let (tx, rx) = mpsc::channel();
+                std::thread::spawn(move || {
+                    let _ = tx.send(jaringan::webdav_unduh_cadangan(&p.webdav));
+                });
+                let ctx = hal.konteks.clone();
+                glib::timeout_add_local(Duration::from_millis(80), move || match rx.try_recv() {
+                    Ok(Ok(bytes)) => {
+                        match ctx.brankas.impor_cadangan_bytes(&bytes, &sandi, true) {
+                            Ok(jml) => {
+                                ctx.tampilkan_toast(&format!("{jml} akun digabung dari WebDAV"));
+                                ctx.segarkan_semua();
+                            }
+                            Err(e) => ctx.tampilkan_toast(&e),
+                        }
+                        glib::ControlFlow::Break
+                    }
+                    Ok(Err(e)) => {
+                        ctx.tampilkan_toast(&e);
+                        glib::ControlFlow::Break
+                    }
+                    Err(mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
+                    Err(mpsc::TryRecvError::Disconnected) => glib::ControlFlow::Break,
+                });
+            });
+        }
+        {
+            let hal = halaman.clone();
+            btn_gl_simpan.connect_clicked(move |_| {
+                let mut p = hal.konteks.brankas.muat_pengaturan();
+                p.glimmer_lokal.aktif = hal.switch_glimmer_aktif.is_active();
+                p.glimmer_lokal.gunakan_di_kantor = hal.switch_glimmer_kantor.is_active();
+                p.glimmer_lokal.url_base = hal.entry_glimmer_url.text().trim().to_string();
+                p.glimmer_lokal.nama_model = hal.entry_glimmer_model.text().trim().to_string();
+                p.glimmer_lokal.api_key = hal.entry_glimmer_key.text().to_string();
+                let _ = hal.konteks.brankas.simpan_pengaturan(p);
+                hal.konteks.tampilkan_toast("Endpoint Muse Glimmer lokal disimpan.");
+            });
+        }
+        {
+            let hal = halaman.clone();
+            btn_gl_tes.connect_clicked(move |_| {
+                let mut cfg = hal.konteks.brankas.muat_pengaturan().glimmer_lokal;
+                cfg.url_base = hal.entry_glimmer_url.text().trim().to_string();
+                cfg.nama_model = hal.entry_glimmer_model.text().trim().to_string();
+                cfg.api_key = hal.entry_glimmer_key.text().to_string();
+                let (tx, rx) = mpsc::channel();
+                std::thread::spawn(move || {
+                    let _ = tx.send(jaringan::uji_endpoint_glimmer(&cfg));
+                });
+                let ctx = hal.konteks.clone();
+                glib::timeout_add_local(Duration::from_millis(80), move || match rx.try_recv() {
+                    Ok(Ok((_, msg))) => {
+                        ctx.tampilkan_toast(&msg);
+                        glib::ControlFlow::Break
+                    }
+                    Ok(Err(e)) => {
+                        ctx.tampilkan_toast(&e);
+                        glib::ControlFlow::Break
+                    }
+                    Err(mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
+                    Err(mpsc::TryRecvError::Disconnected) => glib::ControlFlow::Break,
+                });
+            });
+        }
+        {
+            let hal = halaman.clone();
+            btn_rm_terapkan.connect_clicked(move |_| {
+                let mut p = hal.konteks.brankas.muat_pengaturan();
+                p.relay_mobile.aktif = hal.switch_relay.is_active();
+                p.relay_mobile.port = hal.entry_relay_port.text().trim().parse::<u16>().unwrap_or(8787);
+                if p.relay_mobile.token_kunci_b64.trim().is_empty() {
+                    p.relay_mobile.token_kunci_b64 = buat_kunci_relay_b64();
+                }
+                let _ = hal.konteks.brankas.simpan_pengaturan(p);
+                match hal.konteks.terapkan_status_relay_mobile() {
+                    Ok(Some(url)) => {
+                        hal.lbl_relay_url.set_text(&format!("Pairing URL: {url}"));
+                        hal.konteks.tampilkan_toast("Mobile Relay PWA E2EE aktif.");
+                    }
+                    Ok(None) => {
+                        hal.lbl_relay_url.set_text("Relay nonaktif.");
+                        hal.konteks.tampilkan_toast("Mobile Relay dimatikan.");
+                    }
+                    Err(e) => hal.konteks.tampilkan_toast(&format!("Relay gagal: {e}")),
+                }
+            });
+        }
+        {
+            let hal = halaman.clone();
+            btn_rm_kunci.connect_clicked(move |_| {
+                let mut p = hal.konteks.brankas.muat_pengaturan();
+                p.relay_mobile.token_kunci_b64 = buat_kunci_relay_b64();
+                let _ = hal.konteks.brankas.simpan_pengaturan(p);
+                match hal.konteks.terapkan_status_relay_mobile() {
+                    Ok(Some(url)) => hal.lbl_relay_url.set_text(&format!("Pairing URL baru: {url}")),
+                    Ok(None) => hal.lbl_relay_url.set_text("Kunci baru dibuat. Aktifkan Relay untuk mulai."),
+                    Err(e) => hal.konteks.tampilkan_toast(&e),
+                }
+                hal.konteks.tampilkan_toast("Kunci E2EE relay diputar.");
+            });
+        }
 
         {
             let ctx = konteks.clone();
@@ -349,6 +696,40 @@ impl HalamanPengaturan {
             "PASANG PIN"
         });
         self.btn_hapus_pin.set_sensitive(aktif);
+
+        self.switch_handoff.set_active(peng.auto_handoff_kuota);
+        if self.entry_webdav_url.text().is_empty() && !peng.webdav.url_endpoint.is_empty() {
+            self.entry_webdav_url.set_text(&peng.webdav.url_endpoint);
+        }
+        if self.entry_webdav_file.text().is_empty() && !peng.webdav.nama_file.is_empty() {
+            self.entry_webdav_file.set_text(&peng.webdav.nama_file);
+        }
+        if self.entry_webdav_user.text().is_empty() && !peng.webdav.nama_pengguna.is_empty() {
+            self.entry_webdav_user.set_text(&peng.webdav.nama_pengguna);
+        }
+        if self.entry_webdav_pass.text().is_empty() && !peng.webdav.kata_sandi.is_empty() {
+            self.entry_webdav_pass.set_text(&peng.webdav.kata_sandi);
+        }
+        self.switch_glimmer_aktif.set_active(peng.glimmer_lokal.aktif);
+        self.switch_glimmer_kantor.set_active(peng.glimmer_lokal.gunakan_di_kantor);
+        if self.entry_glimmer_url.text().is_empty() {
+            self.entry_glimmer_url.set_text(&peng.glimmer_lokal.url_base);
+        }
+        if self.entry_glimmer_model.text().is_empty() {
+            self.entry_glimmer_model.set_text(&peng.glimmer_lokal.nama_model);
+        }
+        if self.entry_glimmer_key.text().is_empty() && !peng.glimmer_lokal.api_key.is_empty() {
+            self.entry_glimmer_key.set_text(&peng.glimmer_lokal.api_key);
+        }
+        self.switch_relay.set_active(peng.relay_mobile.aktif);
+        if self.entry_relay_port.text().is_empty() {
+            self.entry_relay_port.set_text(&peng.relay_mobile.port.to_string());
+        }
+        if let Some(srv) = self.konteks.relay_mobile.borrow().as_ref() {
+            self.lbl_relay_url.set_text(&format!("Pairing URL (port {}): {}", srv.port(), srv.url_pairing()));
+        } else {
+            self.lbl_relay_url.set_text("Relay nonaktif.");
+        }
     }
 }
 

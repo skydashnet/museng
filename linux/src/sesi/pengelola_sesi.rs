@@ -21,9 +21,10 @@ use crate::inti::model::{
 use crate::inti::pengurai::{
     apakah_origin_muse_dipercaya, buat_suffix_direktori, urai_cookie_mentah,
 };
+use crate::inti::fitur_muse::{apakah_akun_siap_video, deteksi_limit_video};
 use crate::sesi::skrip_muse::{
     buat_skrip_auto_approve, SKRIP_BRIDGE_LINUX, SKRIP_CEK_SESI_DOKUMEN, SKRIP_DRIVER_CHAT_MUSE,
-    SKRIP_EKSTRAK_RESOURCE, SKRIP_LINGKUNGAN_PROXY,
+    SKRIP_EKSTRAK_RESOURCE, SKRIP_GUARD_COMPOSER_DAN_SCROLL, SKRIP_LINGKUNGAN_PROXY,
 };
 
 const USER_AGENT_DESKTOP: &str =
@@ -60,6 +61,22 @@ struct MetaMuseJs {
     sisa_token_ekstra: String,
     #[serde(default)]
     status_auth: String,
+    #[serde(default)]
+    avatar_url: String,
+    #[serde(default)]
+    limit_video_aktif: bool,
+    #[serde(default)]
+    info_limit_video: String,
+    #[serde(default)]
+    jumlah_tugas_terjadwal: i32,
+    #[serde(default)]
+    daftar_konektor_terdeteksi: Vec<String>,
+    #[serde(default)]
+    izin_terdeteksi: String,
+    #[serde(default)]
+    interests_iklan_aktif: Option<bool>,
+    #[serde(default)]
+    media_terakhir_url: String,
 }
 
 fn negatif_satu() -> i32 {
@@ -225,6 +242,13 @@ impl PengelolaSesi {
         ));
         ucm.add_script(&UserScript::new(
             &buat_skrip_auto_approve(akun.mode_auto_approve),
+            UserContentInjectedFrames::TopFrame,
+            UserScriptInjectionTime::Start,
+            &[],
+            &[],
+        ));
+        ucm.add_script(&UserScript::new(
+            SKRIP_GUARD_COMPOSER_DAN_SCROLL,
             UserContentInjectedFrames::TopFrame,
             UserScriptInjectionTime::Start,
             &[],
@@ -668,7 +692,7 @@ impl PengelolaSesi {
         (siap_count, total)
     }
 
-    fn tangani_pesan_js(&self, id_akun: &str, payload: &str) {
+    fn tangani_pesan_js(self: &Rc<Self>, id_akun: &str, payload: &str) {
         let Ok(msg) = serde_json::from_str::<PesanBridgeJs>(payload) else {
             return;
         };
@@ -682,6 +706,12 @@ impl PengelolaSesi {
                         None
                     } else {
                         Some(msg.avatar_data_url.as_str())
+                    };
+                    let avatar_url = meta.avatar_url.clone();
+                    let limit_deteksi = if meta.limit_video_aktif {
+                        Some(meta.info_limit_video.clone())
+                    } else {
+                        deteksi_limit_video(&meta.info_ekstra)
                     };
                     let info = InfoResourceMuse {
                         id_akun: id_akun.to_string(),
@@ -700,8 +730,21 @@ impl PengelolaSesi {
                         status_auth: meta.status_auth,
                         path_avatar_lokal: String::new(),
                         sinkron_pada_millis: chrono::Utc::now().timestamp_millis(),
+                        limit_video_aktif: limit_deteksi.is_some(),
+                        info_limit_video: limit_deteksi.unwrap_or_default(),
+                        reset_limit_video_millis: 0,
+                        jumlah_tugas_terjadwal: meta.jumlah_tugas_terjadwal,
+                        daftar_konektor_terdeteksi: meta.daftar_konektor_terdeteksi,
+                        izin_terdeteksi: meta.izin_terdeteksi,
+                        interests_iklan_aktif: meta.interests_iklan_aktif,
+                        media_terakhir_url: meta.media_terakhir_url,
                     };
                     self.brankas.simpan_resource(info, avatar_opt);
+                    if avatar_opt.is_none()
+                        && (avatar_url.starts_with("https://") || avatar_url.starts_with("http://"))
+                    {
+                        self.unduh_avatar_fallback_latar(id_akun, &avatar_url);
+                    }
                     self.beritahu_perubahan();
                 }
             }
@@ -712,6 +755,47 @@ impl PengelolaSesi {
             }
             _ => {}
         }
+    }
+
+    pub fn buka_akun_siap_video(self: &Rc<Self>) -> Result<AkunMuse, String> {
+        let semua = self.brankas.muat_semua_akun();
+        let peta = self.brankas.muat_semua_resource();
+        let kandidat = semua
+            .into_iter()
+            .find(|a| apakah_akun_siap_video(peta.get(&a.id)))
+            .ok_or_else(|| "Tidak ada akun yang siap video (semua kena limit atau logout).".to_string())?;
+        self.buka_jendela_akun(&kandidat.id)?;
+        Ok(kandidat)
+    }
+
+    fn unduh_avatar_fallback_latar(self: &Rc<Self>, id_akun: &str, url_avatar: &str) {
+        let proxy = self
+            .brankas
+            .muat_semua_akun()
+            .into_iter()
+            .find(|a| a.id == id_akun)
+            .map(|a| a.proxy)
+            .unwrap_or_default();
+        let url_str = url_avatar.to_string();
+        let id_str = id_akun.to_string();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let bytes = crate::data::jaringan::unduh_byte_avatar(&url_str, &proxy);
+            let _ = tx.send(bytes);
+        });
+        let diri = Rc::clone(self);
+        glib::timeout_add_local(std::time::Duration::from_millis(80), move || match rx.try_recv() {
+            Ok(Some(bytes)) => {
+                if diri.brankas.simpan_avatar_bytes(&id_str, &bytes).is_some() {
+                    diri.beritahu_perubahan();
+                }
+                glib::ControlFlow::Break
+            }
+            Ok(None) | Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                glib::ControlFlow::Break
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
+        });
     }
 
     fn pasang_loop_latar(diri: Rc<Self>) {

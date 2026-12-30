@@ -78,10 +78,10 @@ pub fn ringkasan_token_ekstra(
     info_kuota_ekstra: &str,
     persen_kuota_ekstra: i32,
 ) -> Option<RingkasanTokenEkstra> {
-    let mut total_val = urai_nilai_angka(total_token_ekstra);
-    let mut sisa_val = urai_nilai_angka(sisa_token_ekstra);
+    let mut ui_total_val: Option<f64> = None;
+    let mut ui_sisa_val: Option<f64> = None;
 
-    if (total_val.is_none() || sisa_val.is_none()) && !info_kuota_ekstra.trim().is_empty() {
+    if !info_kuota_ekstra.trim().is_empty() {
         if let Some(cap) = regex_token_pecahan().captures(info_kuota_ekstra) {
             let bagian1 = format!(
                 "{}{}",
@@ -98,18 +98,31 @@ pub fn ringkasan_token_ekstra(
             if let (Some(a), Some(b)) = (v1, v2) {
                 let low = info_kuota_ekstra.to_ascii_lowercase();
                 if low.contains("left") || low.contains("sisa") || low.contains("remaining") {
-                    sisa_val.get_or_insert(a);
-                    total_val.get_or_insert(b);
+                    ui_sisa_val = Some(a);
+                    ui_total_val = Some(b);
                 } else {
-                    total_val.get_or_insert(b);
-                    sisa_val.get_or_insert((b - a).max(0.0));
+                    ui_total_val = Some(b);
+                    ui_sisa_val = Some((b - a).max(0.0));
                 }
             }
-        } else if let Some(tunggal) = urai_nilai_angka(info_kuota_ekstra) {
-            sisa_val.get_or_insert(tunggal);
-            total_val.get_or_insert(tunggal);
+        } else if let Some(tunggal) = regex_token_tunggal()
+            .captures(info_kuota_ekstra)
+            .and_then(|c| c.get(0))
+            .and_then(|m| urai_nilai_angka(m.as_str()))
+        {
+            ui_sisa_val = Some(tunggal);
+            let estimasi_total = if (1..100).contains(&persen_kuota_ekstra) {
+                let fraksi_sisa = (100 - persen_kuota_ekstra) as f64 / 100.0;
+                (tunggal / fraksi_sisa).max(tunggal)
+            } else {
+                tunggal
+            };
+            ui_total_val = Some(estimasi_total);
         }
     }
+
+    let total_val = ui_total_val.or_else(|| urai_nilai_angka(total_token_ekstra));
+    let sisa_val = ui_sisa_val.or_else(|| urai_nilai_angka(sisa_token_ekstra));
 
     let total_final = total_val.or(sisa_val)?;
     let sisa_final = sisa_val.unwrap_or(total_final).min(total_final);
@@ -154,5 +167,30 @@ mod tests {
         assert_eq!(hasil.total_teks, "21.4 Jt");
         assert_eq!(hasil.sisa_teks, "21 Jt");
         assert_eq!(hasil.persen_sisa, 98);
+    }
+
+    #[test]
+    fn ringkasan_ekstra_prioritas_teks_ui_mengalahkan_unit_internal() {
+        let skydash = ringkasan_token_ekstra(
+            "880 M",
+            "864.2 M",
+            "2% used (21B tokens left)",
+            2,
+        )
+        .expect("harus valid");
+        assert_eq!(skydash.sisa_teks, "21 M");
+        assert_eq!(skydash.total_teks, "21.4 M");
+        assert_eq!(skydash.persen_sisa, 98);
+
+        let naruto = ringkasan_token_ekstra(
+            "520 M",
+            "520 M",
+            "0% used (13B tokens left)",
+            0,
+        )
+        .expect("harus valid");
+        assert_eq!(naruto.sisa_teks, "13 M");
+        assert_eq!(naruto.total_teks, "13 M");
+        assert_eq!(naruto.persen_sisa, 100);
     }
 }

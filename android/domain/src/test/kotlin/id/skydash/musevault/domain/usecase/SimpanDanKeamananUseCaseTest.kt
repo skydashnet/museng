@@ -42,6 +42,12 @@ private class PengelolaPengaturanPalsu : PengelolaPengaturan {
     override fun amatiPengaturan(): Flow<PengaturanAplikasi> = state
     override suspend fun ubahModeTema(modeTema: ModeTema): Hasil<Unit> = Hasil.Sukses(Unit)
     override suspend fun ubahNamaPemberiMisi(nama: String): Hasil<Unit> = Hasil.Sukses(Unit)
+    override suspend fun simpanPengaturanLanjutan(
+        autoHandoffKuota: Boolean,
+        webdav: id.skydash.musevault.domain.model.KonfigurasiWebDav,
+        glimmerLokal: id.skydash.musevault.domain.model.KonfigurasiGlimmerLokal,
+        urlRelayLinux: String,
+    ): Hasil<Unit> = Hasil.Sukses(Unit)
     override suspend fun aturPinBaru(pin: String): Hasil<Unit> = Hasil.Sukses(Unit)
     override suspend fun verifikasiPin(pin: String): Hasil<Boolean> = Hasil.Sukses(true)
     override suspend fun hapusPin(): Hasil<Unit> = Hasil.Sukses(Unit)

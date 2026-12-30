@@ -14,6 +14,7 @@ import android.content.ServiceConnection
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.os.SystemClock
 import id.skydash.musevault.MainActivity
 import id.skydash.musevault.MuseApplication
@@ -122,13 +123,17 @@ class LayananPenjagaAutoApprove : Service() {
                     namaNotifTerakhir = namaBatch
                     perbaruiNotifikasi(namaBatch)
                 }
-                wadah.penyimpanLogAutoApprove.segarkanDariDisk()
-                wadah.penyimpanResourceMuse.segarkanDariDisk()
+                val powerMgr = getSystemService(Context.POWER_SERVICE) as? PowerManager
+                val layarAktif = powerMgr?.isInteractive ?: true
+                if (layarAktif || putaran == 0) {
+                    wadah.penyimpanLogAutoApprove.segarkanDariDisk()
+                    wadah.penyimpanResourceMuse.segarkanDariDisk()
+                }
                 putaran++
-                if (putaran % 12 == 0 && kandidat.size > MAKS_AKUN_LATAR) {
+                if (putaran % 6 == 0 && kandidat.size > MAKS_AKUN_LATAR) {
                     indeksRotasi++
                 }
-                delay(5_000L)
+                delay(if (layarAktif) INTERVAL_AKTIF_MS else INTERVAL_HEMAT_LAYAR_MATI_MS)
             }
         }
     }
@@ -172,7 +177,7 @@ class LayananPenjagaAutoApprove : Service() {
                 putExtra(LayananSesiHeadlessMuse.KUNCI_ID_AKUN, akun.id)
                 putExtra(LayananSesiHeadlessMuse.KUNCI_PAKAI_PROXY, akun.proxy.aktif)
             }
-            val flagIkat = Context.BIND_AUTO_CREATE or Context.BIND_IMPORTANT
+            val flagIkat = Context.BIND_AUTO_CREATE
             val terikat = runCatching {
                 bindService(intent, conn, flagIkat)
             }.getOrDefault(false)
@@ -279,7 +284,9 @@ class LayananPenjagaAutoApprove : Service() {
         const val AKSI_HENTIKAN = "id.skydash.musevault.AA_HENTIKAN"
         const val AKSI_STATUS_BERUBAH = "id.skydash.musevault.AA_STATUS_BERUBAH"
         const val KUNCI_STATUS_AKTIF = "kunci_status_aa_aktif"
-        const val MAKS_AKUN_LATAR = 3
+        const val MAKS_AKUN_LATAR = 1
+        private const val INTERVAL_AKTIF_MS = 20_000L
+        private const val INTERVAL_HEMAT_LAYAR_MATI_MS = 60_000L
         private const val ID_KANAL = "musevault_auto_approve"
         private const val ID_NOTIFIKASI = 4721
         private const val KODE_ALARM_BANGUN = 4729

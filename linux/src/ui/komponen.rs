@@ -1,18 +1,26 @@
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::f64::consts::TAU;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use gtk::gdk::prelude::GdkCairoContextExt;
+use gtk::gdk_pixbuf::Pixbuf;
 use gtk::glib;
 use gtk::prelude::*;
 
 use crate::data::brankas::PenyimpanBrankas;
 use crate::data::jaringan;
+use crate::data::relay_mobile::{
+    PerintahRelay, RingkasanAkunRelay, ServerRelayMobile, SnapshotStatusRelay,
+};
+use crate::inti::fitur_muse::{apakah_akun_siap_video, buat_kunci_relay_b64};
+use crate::inti::format_kuota::ringkasan_token_ekstra;
 use crate::inti::model::{
     AkunMuse, InfoResourceMuse, JenisProxy, KonfigurasiProxy, ModeAutoApprove, ModePeramban,
-    PeranKantor, URL_BAWAAN_MUSE, WarnaPenandaAkun,
+    PeranKantor, URL_BAWAAN_MUSE, VERSI_APLIKASI_LINUX, WarnaPenandaAkun,
 };
 use crate::inti::pengurai;
 use crate::sesi::pengelola_kantor::PengelolaKantor;
@@ -28,6 +36,9 @@ pub struct KonteksApp {
     pub on_segarkan_semua: Rc<RefCell<Option<Rc<dyn Fn()>>>>,
     pub on_toast: Rc<RefCell<Option<Rc<dyn Fn(&str)>>>>,
     pub on_buka_dialog_akun: Rc<RefCell<Option<Rc<dyn Fn(Option<AkunMuse>)>>>>,
+    pub anim_pos_map: Rc<RefCell<HashMap<String, f64>>>,
+    pub relay_mobile: Rc<RefCell<Option<ServerRelayMobile>>>,
+    pub tx_relay_perintah: mpsc::Sender<PerintahRelay>,
 }
 
 impl KonteksApp {
@@ -46,6 +57,80 @@ impl KonteksApp {
     pub fn buka_dialog_akun(&self, akun: Option<AkunMuse>) {
         if let Some(cb) = self.on_buka_dialog_akun.borrow().as_ref() {
             cb(akun);
+        }
+    }
+
+    pub fn bangun_snapshot_relay(&self) -> SnapshotStatusRelay {
+        let semua = self.brankas.muat_semua_akun();
+        let peta_res = self.brankas.muat_semua_resource();
+        let sesi_map = self.pengelola_sesi.status_semua_sesi();
+        let misi = self.pengelola_kantor.misi_sekarang();
+        let daftar_akun = semua
+            .into_iter()
+            .map(|a| {
+                let res = peta_res.get(&a.id);
+                let sesi = sesi_map.get(&a.id);
+                let eks = res.and_then(|r| {
+                    ringkasan_token_ekstra(
+                        &r.total_token_ekstra,
+                        &r.sisa_token_ekstra,
+                        &r.info_ekstra,
+                        r.persen_kuota_ekstra,
+                    )
+                });
+                RingkasanAkunRelay {
+                    id: a.id.clone(),
+                    alias: a.alias,
+                    email: a.email,
+                    persen_mingguan: res.map(|r| r.persen_kuota_mingguan).unwrap_or(-1),
+                    sisa_token: eks.as_ref().map(|e| e.sisa_teks.clone()).unwrap_or_default(),
+                    persen_ekstra_sisa: eks.as_ref().map(|e| e.persen_sisa).unwrap_or(-1),
+                    siap_video: apakah_akun_siap_video(res),
+                    info_limit_video: res.map(|r| r.info_limit_video.clone()).unwrap_or_default(),
+                    aktif_ram: sesi.is_some(),
+                    ram_mb: sesi.map(|s| s.ram_rss_mb).unwrap_or(0.0),
+                    status_auth: res.map(|r| r.status_auth.clone()).unwrap_or_default(),
+                }
+            })
+            .collect();
+        SnapshotStatusRelay {
+            versi: VERSI_APLIKASI_LINUX.to_string(),
+            diperbarui_millis: chrono::Utc::now().timestamp_millis(),
+            status_kantor: misi
+                .as_ref()
+                .map(|m| m.status.label().to_string())
+                .unwrap_or_else(|| "Idle".to_string()),
+            langkah_kantor: misi.map(|m| m.langkah_sekarang).unwrap_or_default(),
+            daftar_akun,
+        }
+    }
+
+    pub fn terapkan_status_relay_mobile(&self) -> Result<Option<String>, String> {
+        let mut p = self.brankas.muat_pengaturan();
+        if let Some(lama) = self.relay_mobile.borrow_mut().take() {
+            lama.hentikan();
+        }
+        if !p.relay_mobile.aktif {
+            return Ok(None);
+        }
+        if p.relay_mobile.token_kunci_b64.trim().is_empty() {
+            p.relay_mobile.token_kunci_b64 = buat_kunci_relay_b64();
+            let _ = self.brankas.simpan_pengaturan(p.clone());
+        }
+        let srv = ServerRelayMobile::mulai(
+            p.relay_mobile.port,
+            p.relay_mobile.token_kunci_b64.clone(),
+            self.bangun_snapshot_relay(),
+            self.tx_relay_perintah.clone(),
+        )?;
+        let url = srv.url_pairing();
+        *self.relay_mobile.borrow_mut() = Some(srv);
+        Ok(Some(url))
+    }
+
+    pub fn perbarui_snapshot_relay(&self) {
+        if let Some(srv) = self.relay_mobile.borrow().as_ref() {
+            srv.perbarui_snapshot(self.bangun_snapshot_relay());
         }
     }
 }
@@ -101,6 +186,7 @@ pub struct OpsiPanelKoma {
     pub speedlines_alpha: f64,
     pub halftone_pojok: bool,
     pub halftone_alpha: f64,
+    pub caption_bar_tinggi: f64,
 }
 
 impl Default for OpsiPanelKoma {
@@ -118,6 +204,7 @@ impl Default for OpsiPanelKoma {
             speedlines_alpha: 0.14,
             halftone_pojok: true,
             halftone_alpha: 0.075,
+            caption_bar_tinggi: 0.0,
         }
     }
 }
@@ -305,6 +392,23 @@ pub fn bungkus_panel_koma(
                 }
             }
         }
+        // 4b. Caption bar bawah kontras tinggi terklip dalam bentuk Koma
+        if opsi.caption_bar_tinggi > 1.0 && h > opsi.caption_bar_tinggi + 8.0 {
+            let cap_y = y + h - opsi.caption_bar_tinggi;
+            if tok.gelap {
+                cr.set_source_rgb(0.961, 0.937, 0.886);
+            } else {
+                cr.set_source_rgb(0.043, 0.043, 0.055);
+            }
+            cr.rectangle(x, cap_y, w, opsi.caption_bar_tinggi + 2.0);
+            let _ = cr.fill();
+
+            cr.set_source_rgb(tok.tinta_panel.0, tok.tinta_panel.1, tok.tinta_panel.2);
+            cr.set_line_width(2.0);
+            cr.move_to(x, cap_y);
+            cr.line_to(x + w, cap_y);
+            let _ = cr.stroke();
+        }
         cr.restore().ok();
 
         // 5. Border tinta tebal
@@ -330,8 +434,9 @@ pub fn bungkus_panel_koma(
         }
     });
 
-    isi.set_margin_bottom((opsi.jarak_bayangan + 2.0) as i32);
-    isi.set_margin_end((opsi.jarak_bayangan + 2.0) as i32);
+    let pad_bay = (opsi.jarak_bayangan + 2.0) as i32;
+    isi.set_margin_bottom(isi.margin_bottom() + pad_bay);
+    isi.set_margin_end(isi.margin_end() + pad_bay);
     kanvas.set_hexpand(true);
     kanvas.set_vexpand(false);
     overlay.set_vexpand(false);
@@ -580,6 +685,62 @@ pub fn buat_kontrol_segmen_manga(
     indeks_aktif: usize,
     on_pilih: Rc<dyn Fn(usize)>,
 ) -> gtk::Overlay {
+    let n = daftar_label.len().max(1);
+    let kunci = format!(
+        "seg_{n}_{}",
+        daftar_label.first().map(|s| s.split(' ').next().unwrap_or("")).unwrap_or("")
+    );
+    let target_pos = (indeks_aktif.min(n - 1)) as f64;
+    let pos_awal = {
+        let mut map = konteks.anim_pos_map.borrow_mut();
+        *map.entry(kunci.clone()).or_insert(target_pos)
+    };
+    let pos_anim = Rc::new(RefCell::new(pos_awal));
+
+    let ov_track = gtk::Overlay::new();
+    let area_thumb_geser = gtk::DrawingArea::new();
+    area_thumb_geser.set_can_target(false);
+    area_thumb_geser.set_hexpand(true);
+    area_thumb_geser.set_vexpand(false);
+    {
+        let ctx_c = konteks.clone();
+        let pa = pos_anim.clone();
+        area_thumb_geser.set_draw_func(move |_a, cr, lw, lh| {
+            let p = ctx_c.brankas.muat_pengaturan();
+            let tok = token_canvas(apakah_tema_gelap(p.mode_tema));
+            let inner_w = (lw as f64 - 8.0).max(20.0);
+            let inner_h = (lh as f64 - 8.0).max(16.0);
+            let seg_w = inner_w / (n as f64);
+            let x = 4.0 + (*pa.borrow()).clamp(0.0, (n - 1) as f64) * seg_w;
+            path_jajar_genjang(cr, x + 2.0, 4.0, (seg_w - 4.0).max(12.0), inner_h, 8.0);
+            cr.set_source_rgb(tok.tinta_panel.0, tok.tinta_panel.1, tok.tinta_panel.2);
+            let _ = cr.fill();
+        });
+    }
+
+    if (pos_awal - target_pos).abs() > 0.005 {
+        let pa = pos_anim.clone();
+        let ctx_a = konteks.clone();
+        let k_a = kunci.clone();
+        let area_a = area_thumb_geser.clone();
+        glib::timeout_add_local(Duration::from_millis(16), move || {
+            let mut cur = *pa.borrow();
+            let diff = target_pos - cur;
+            if diff.abs() < 0.006 {
+                *pa.borrow_mut() = target_pos;
+                ctx_a.anim_pos_map.borrow_mut().insert(k_a.clone(), target_pos);
+                area_a.queue_draw();
+                glib::ControlFlow::Break
+            } else {
+                cur += diff * 0.30;
+                *pa.borrow_mut() = cur;
+                ctx_a.anim_pos_map.borrow_mut().insert(k_a.clone(), cur);
+                area_a.queue_draw();
+                glib::ControlFlow::Continue
+            }
+        });
+    }
+
     let baris = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     baris.set_homogeneous(true);
     baris.set_margin_start(5);
@@ -618,37 +779,20 @@ pub fn buat_kontrol_segmen_manga(
         #[allow(deprecated)]
         lbl.style_context()
             .add_provider(&prov, gtk::STYLE_PROVIDER_PRIORITY_USER);
-
-        if aktif {
-            let area_thumb = gtk::DrawingArea::new();
-            area_thumb.set_can_target(false);
-            area_thumb.set_hexpand(true);
-            area_thumb.set_vexpand(false);
-            let ctx_c = konteks.clone();
-            area_thumb.set_draw_func(move |_a, cr, lw, lh| {
-                let p = ctx_c.brankas.muat_pengaturan();
-                let tok = token_canvas(apakah_tema_gelap(p.mode_tema));
-                path_jajar_genjang(cr, 0.0, 0.0, lw as f64, lh as f64, 8.0);
-                cr.set_source_rgb(tok.tinta_panel.0, tok.tinta_panel.1, tok.tinta_panel.2);
-                let _ = cr.fill();
-            });
-            let ov_thumb = gtk::Overlay::new();
-            ov_thumb.set_child(Some(&area_thumb));
-            ov_thumb.add_overlay(&lbl);
-            ov_thumb.set_measure_overlay(&lbl, true);
-            btn.set_child(Some(&ov_thumb));
-        } else {
-            btn.set_child(Some(&lbl));
-        }
+        btn.set_child(Some(&lbl));
 
         let cb = on_pilih.clone();
         btn.connect_clicked(move |_| cb(idx));
         baris.append(&btn);
     }
 
+    ov_track.set_child(Some(&area_thumb_geser));
+    ov_track.add_overlay(&baris);
+    ov_track.set_measure_overlay(&baris, true);
+
     bungkus_panel_koma(
         konteks,
-        &baris,
+        &ov_track,
         OpsiPanelKoma {
             potong_kanan_atas: 10.0,
             potong_kiri_bawah: 10.0,
@@ -674,58 +818,46 @@ pub fn buat_widget_avatar_berstatus(
     ov.set_halign(gtk::Align::Center);
     ov.set_valign(gtk::Align::Center);
 
-    let bingkai = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    bingkai.set_size_request(ukuran, ukuran);
-    bingkai.set_overflow(gtk::Overflow::Hidden);
-
     let path_lokal = resource
         .map(|r| r.path_avatar_lokal.as_str())
         .unwrap_or("")
         .trim();
 
-    let warna_bingkai = if bingkai_putih {
-        "rgba(255,255,255,0.75)"
+    let pixbuf_opt = if !path_lokal.is_empty() && Path::new(path_lokal).exists() {
+        Pixbuf::from_file(path_lokal).ok().and_then(|pb| {
+            let src_w = pb.width().max(1) as f64;
+            let src_h = pb.height().max(1) as f64;
+            let skala = (ukuran as f64) / src_w.min(src_h);
+            let dst_w = (src_w * skala).round() as i32;
+            let dst_h = (src_h * skala).round() as i32;
+            pb.scale_simple(dst_w.max(ukuran), dst_h.max(ukuran), gtk::gdk_pixbuf::InterpType::Bilinear)
+        })
     } else {
-        akun.warna_penanda.hex()
+        None
     };
 
-    if !path_lokal.is_empty() && Path::new(path_lokal).exists() {
-        let gambar = gtk::Picture::for_filename(path_lokal);
-        gambar.set_size_request(ukuran, ukuran);
-        gambar.set_content_fit(gtk::ContentFit::Cover);
-        gambar.set_can_shrink(true);
-        bingkai.append(&gambar);
+    let inisial = inisial_akun(&akun.alias);
+    let (r, g, b) = akun.warna_penanda.rgb();
+    let area = gtk::DrawingArea::new();
+    area.set_content_width(ukuran);
+    area.set_content_height(ukuran);
+    area.set_draw_func(move |_area, cr, w, h| {
+        let cx = w as f64 / 2.0;
+        let cy = h as f64 / 2.0;
+        let rad = (w.min(h) as f64 / 2.0) - 2.0;
 
-        let prov = gtk::CssProvider::new();
-        prov.load_from_string(&format!(
-            "* {{ border-radius: 999px; border: 2px solid {warna_bingkai}; }}"
-        ));
-        #[allow(deprecated)]
-        bingkai
-            .style_context()
-            .add_provider(&prov, gtk::STYLE_PROVIDER_PRIORITY_USER);
-    } else {
-        let inisial = inisial_akun(&akun.alias);
-        let (r, g, b) = akun.warna_penanda.rgb();
-        let area = gtk::DrawingArea::new();
-        area.set_content_width(ukuran);
-        area.set_content_height(ukuran);
-        area.set_draw_func(move |_area, cr, w, h| {
-            let cx = w as f64 / 2.0;
-            let cy = h as f64 / 2.0;
-            let rad = (w.min(h) as f64 / 2.0) - 2.0;
+        cr.save().ok();
+        cr.arc(cx, cy, rad, 0.0, TAU);
+        cr.clip();
 
-            cr.arc(cx, cy, rad, 0.0, TAU);
+        if let Some(ref pb) = pixbuf_opt {
+            let ox = cx - (pb.width() as f64) / 2.0;
+            let oy = cy - (pb.height() as f64) / 2.0;
+            cr.set_source_pixbuf(pb, ox, oy);
+            let _ = cr.paint();
+        } else {
             cr.set_source_rgb(r, g, b);
-            let _ = cr.fill_preserve();
-            cr.set_line_width(1.8);
-            if bingkai_putih {
-                cr.set_source_rgba(1.0, 1.0, 1.0, 0.78);
-            } else {
-                cr.set_source_rgb(0.05, 0.05, 0.06);
-            }
-            let _ = cr.stroke();
-
+            let _ = cr.paint();
             cr.set_source_rgb(1.0, 1.0, 1.0);
             cr.select_font_face("Sans", gtk::cairo::FontSlant::Normal, gtk::cairo::FontWeight::Bold);
             cr.set_font_size((ukuran as f64 * 0.36).max(11.0));
@@ -735,11 +867,20 @@ pub fn buat_widget_avatar_berstatus(
                 cr.move_to(tx, ty);
                 let _ = cr.show_text(&inisial);
             }
-        });
-        bingkai.append(&area);
-    }
+        }
+        cr.restore().ok();
 
-    ov.set_child(Some(&bingkai));
+        cr.arc(cx, cy, rad, 0.0, TAU);
+        cr.set_line_width(1.9);
+        if bingkai_putih {
+            cr.set_source_rgba(1.0, 1.0, 1.0, 0.82);
+        } else {
+            cr.set_source_rgb(0.05, 0.05, 0.06);
+        }
+        let _ = cr.stroke();
+    });
+
+    ov.set_child(Some(&area));
 
     if aktif_ram {
         let dot = gtk::DrawingArea::new();

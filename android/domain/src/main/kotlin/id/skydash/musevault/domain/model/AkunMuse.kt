@@ -113,6 +113,50 @@ data class InfoResourceMuse(
     val sisaTokenEkstra: String = "",
     val statusAuth: String = "",
     val sinkronPadaMillis: Long = 0L,
+    val limitVideoAktif: Boolean = false,
+    val infoLimitVideo: String = "",
+    val jumlahTugasTerjadwal: Int = 0,
+    val daftarKonektorTerdeteksi: List<String> = emptyList(),
+    val izinTerdeteksi: String = "",
+    val interestsIklanAktif: Boolean? = null,
+    val mediaTerakhirUrl: String = "",
+)
+
+data class SnapshotKuotaHarian(
+    val tanggalIso: String,
+    val idAkun: String,
+    val namaAkun: String,
+    val persenMingguan: Int,
+    val persenEkstraSisa: Int,
+    val sisaTokenTeks: String,
+    val limitVideoAktif: Boolean = false,
+)
+
+data class KonfigurasiWebDav(
+    val aktif: Boolean = false,
+    val urlEndpoint: String = "",
+    val namaPengguna: String = "",
+    val kataSandi: String = "",
+    val namaFile: String = "skymuse_backup.musebak",
+) {
+    fun urlLengkap(): String {
+        val base = urlEndpoint.trim().trimEnd('/')
+        val file = namaFile.trim().trimStart('/')
+        return when {
+            base.isEmpty() -> ""
+            file.isEmpty() -> "$base/skymuse_backup.musebak"
+            base.endsWith(".musebak") -> base
+            else -> "$base/$file"
+        }
+    }
+}
+
+data class KonfigurasiGlimmerLokal(
+    val aktif: Boolean = false,
+    val urlBase: String = "http://127.0.0.1:8080/v1",
+    val namaModel: String = "Muse-Glimmer-1.5-30B",
+    val apiKey: String = "",
+    val gunakanDiKantor: Boolean = false,
 )
 
 data class HasilUjiProxy(
@@ -125,4 +169,8 @@ data class PengaturanAplikasi(
     val modeTema: ModeTema = ModeTema.SISTEM,
     val pinAktif: Boolean = false,
     val namaPemberiMisi: String = "Boss",
+    val autoHandoffKuota: Boolean = true,
+    val webdav: KonfigurasiWebDav = KonfigurasiWebDav(),
+    val glimmerLokal: KonfigurasiGlimmerLokal = KonfigurasiGlimmerLokal(),
+    val urlRelayLinux: String = "",
 )

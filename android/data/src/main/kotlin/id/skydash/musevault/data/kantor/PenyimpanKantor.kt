@@ -32,6 +32,7 @@ internal data class PesanKantorDto(
     val tipe: String = TipePesanKantor.DISKUSI.name,
     val waktuMillis: Long = 0L,
     val gagal: Boolean = false,
+    val daftarMediaUrl: List<String> = emptyList(),
 )
 
 @Serializable
@@ -187,6 +188,7 @@ class PenyimpanKantor(
             tipe = tipe.name,
             waktuMillis = waktuMillis,
             gagal = gagal,
+            daftarMediaUrl = daftarMediaUrl,
         )
 
         private fun MisiKantorDto.toDomain(): MisiKantor = MisiKantor(
@@ -219,6 +221,7 @@ class PenyimpanKantor(
             tipe = runCatching { TipePesanKantor.valueOf(tipe) }.getOrDefault(TipePesanKantor.DISKUSI),
             waktuMillis = waktuMillis,
             gagal = gagal,
+            daftarMediaUrl = daftarMediaUrl,
         )
     }
 }

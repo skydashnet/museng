@@ -12,6 +12,7 @@ import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import id.skydash.musevault.core.FiturMuse
 import id.skydash.musevault.core.KonstantaMuse
 import id.skydash.musevault.core.PemilihMimeWeb
 import id.skydash.musevault.core.PenguraiCookieSesi
@@ -236,6 +237,7 @@ object PembantuWebViewMuse {
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             runCatching {
                 WebViewCompat.addDocumentStartJavaScript(webView, SKRIP_DOKUMEN_AWAL_MUSE, ORIGIN_MUSE_WEBVIEW)
+                WebViewCompat.addDocumentStartJavaScript(webView, SKRIP_GUARD_COMPOSER_DAN_SCROLL, ORIGIN_MUSE_WEBVIEW)
                 WebViewCompat.addDocumentStartJavaScript(
                     webView,
                     muatSkripAutoApprove(context, modeAutoApprove),
@@ -360,6 +362,27 @@ object PembantuWebViewMuse {
         if (obj != null) {
             val persen = obj.optInt("persenKuotaMingguan", -1).takeIf { it in 0..100 }
             val persenEkstra = obj.optInt("persenKuotaEkstra", -1).takeIf { it in 0..100 }
+            val infoEkstraRaw = obj.optString("infoEkstra", "")
+            val limitVideoJs = obj.optBoolean("limitVideoAktif", false)
+            val infoLimitRaw = obj.optString("infoLimitVideo", "")
+            val deteksiVideo = if (limitVideoJs && infoLimitRaw.isNotBlank()) {
+                infoLimitRaw
+            } else {
+                FiturMuse.deteksiLimitVideo(infoEkstraRaw)
+            }
+            val arrKonektor = obj.optJSONArray("daftarKonektorTerdeteksi")
+            val listKonektor = mutableListOf<String>()
+            if (arrKonektor != null) {
+                for (i in 0 until arrKonektor.length()) {
+                    val nama = arrKonektor.optString(i).trim()
+                    if (nama.isNotEmpty() && nama !in listKonektor) listKonektor.add(nama)
+                }
+            }
+            val interestsOpt = if (obj.has("interestsIklanAktif") && !obj.isNull("interestsIklanAktif")) {
+                obj.optBoolean("interestsIklanAktif")
+            } else {
+                null
+            }
             val info = InfoResourceMuse(
                 idAkun = idAkun,
                 urlAvatarAsal = obj.optString("avatarUrl", ""),
@@ -371,12 +394,19 @@ object PembantuWebViewMuse {
                 persenKuotaMingguan = persen,
                 infoResetMingguan = obj.optString("infoReset", ""),
                 labelEkstra = obj.optString("labelEkstra", ""),
-                infoKuotaEkstra = obj.optString("infoEkstra", ""),
+                infoKuotaEkstra = infoEkstraRaw,
                 persenKuotaEkstra = persenEkstra,
                 totalTokenEkstra = obj.optString("totalTokenEkstra", ""),
                 sisaTokenEkstra = obj.optString("sisaTokenEkstra", ""),
                 statusAuth = obj.optString("statusAuth", ""),
                 sinkronPadaMillis = System.currentTimeMillis(),
+                limitVideoAktif = deteksiVideo != null,
+                infoLimitVideo = deteksiVideo.orEmpty(),
+                jumlahTugasTerjadwal = obj.optInt("jumlahTugasTerjadwal", 0).coerceAtLeast(0),
+                daftarKonektorTerdeteksi = listKonektor,
+                izinTerdeteksi = obj.optString("izinTerdeteksi", ""),
+                interestsIklanAktif = interestsOpt,
+                mediaTerakhirUrl = obj.optString("mediaTerakhirUrl", ""),
             )
             penyimpanResourceMuse.simpanResource(info)
         }
@@ -1010,6 +1040,102 @@ object PembantuWebViewMuse {
         })();
     """
 
+    const val SKRIP_GUARD_COMPOSER_DAN_SCROLL = """
+        (function() {
+            if (window.__museGuardsTerpasang) return;
+            window.__museGuardsTerpasang = true;
+            window.__museRefUploadSet = window.__museRefUploadSet || {};
+
+            var scrollAsli = Element.prototype.scrollIntoView;
+            var interaksiTerakhirAt = 0;
+            document.addEventListener('pointerdown', function() { interaksiTerakhirAt = Date.now(); }, true);
+            document.addEventListener('keydown', function() { interaksiTerakhirAt = Date.now(); }, true);
+            function apakahUserMembacaAtas(el) {
+                var cur = el ? el.parentElement : null;
+                while (cur && cur !== document.documentElement) {
+                    if (cur.scrollHeight > cur.clientHeight + 120) {
+                        if ((cur.scrollHeight - cur.scrollTop - cur.clientHeight) > 140) return true;
+                    }
+                    cur = cur.parentElement;
+                }
+                return false;
+            }
+            if (typeof scrollAsli === 'function') {
+                Element.prototype.scrollIntoView = function() {
+                    if ((Date.now() - interaksiTerakhirAt) >= 400 && apakahUserMembacaAtas(this)) return;
+                    return scrollAsli.apply(this, arguments);
+                };
+            }
+
+            var BATAS_BYTE = 8 * 1024 * 1024;
+            function tampilToast(pesan) {
+                var el = document.getElementById('__muse_guard_toast');
+                if (!el) {
+                    el = document.createElement('div');
+                    el.id = '__muse_guard_toast';
+                    el.style.cssText = 'position:fixed;bottom:76px;left:50%;transform:translateX(-50%);z-index:2147483646;background:#0B0B0E;color:#F5F0E4;border:2px solid #C81E27;padding:8px 14px;font:700 12px system-ui,sans-serif;';
+                    (document.body || document.documentElement).appendChild(el);
+                }
+                el.textContent = pesan;
+                el.style.display = 'block';
+                clearTimeout(el.__t);
+                el.__t = setTimeout(function() { el.style.display = 'none'; }, 4200);
+            }
+            function kompres(file) {
+                return new Promise(function(resolve) {
+                    if (!file.type || file.type.indexOf('image/') !== 0 || file.size < 400 * 1024) {
+                        resolve(file); return;
+                    }
+                    var url = URL.createObjectURL(file);
+                    var img = new Image();
+                    img.onload = function() {
+                        URL.revokeObjectURL(url);
+                        var skala = Math.min(1, 1440 / Math.max(img.naturalWidth || 1000, img.naturalHeight || 1000));
+                        var c = document.createElement('canvas');
+                        c.width = Math.max(1, Math.round((img.naturalWidth || 1000) * skala));
+                        c.height = Math.max(1, Math.round((img.naturalHeight || 1000) * skala));
+                        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+                        c.toBlob(function(blob) {
+                            resolve((blob && blob.size < file.size) ? new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' }) : file);
+                        }, 'image/jpeg', 0.78);
+                    };
+                    img.onerror = function() { URL.revokeObjectURL(url); resolve(file); };
+                    img.src = url;
+                });
+            }
+            document.addEventListener('change', function(ev) {
+                var inp = ev.target;
+                if (!inp || inp.tagName !== 'INPUT' || inp.type !== 'file' || inp.__museLewatGuard) return;
+                var files = Array.prototype.slice.call(inp.files || []);
+                if (!files.length) return;
+                for (var ri = 0; ri < files.length; ri++) window.__museRefUploadSet['name:' + files[ri].name] = true;
+                var total = files.reduce(function(s, f) { return s + (f.size || 0); }, 0);
+                if (total <= BATAS_BYTE) return;
+                ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation();
+                tampilToast('Mengompres gambar agar di bawah batas 8 MiB Muse...');
+                Promise.all(files.map(kompres)).then(function(hasil) {
+                    var tb = hasil.reduce(function(s, f) { return s + (f.size || 0); }, 0);
+                    if (tb > BATAS_BYTE) {
+                        inp.value = '';
+                        tampilToast('Upload ditolak: ' + (tb / 1048576).toFixed(1) + ' MiB (> 8 MiB).');
+                        return;
+                    }
+                    try {
+                        var dt = new DataTransfer();
+                        for (var i = 0; i < hasil.length; i++) dt.items.add(hasil[i]);
+                        inp.files = dt.files;
+                        inp.__museLewatGuard = true;
+                        inp.dispatchEvent(new Event('change', { bubbles: true }));
+                        setTimeout(function() { inp.__museLewatGuard = false; }, 120);
+                        tampilToast('Dikompres menjadi ' + (tb / 1048576).toFixed(1) + ' MiB.');
+                    } catch (_) {
+                        tampilToast('Upload terlalu besar (>8 MiB).');
+                    }
+                });
+            }, true);
+        })();
+    """
+
     const val SKRIP_EKSTRAK_RESOURCE = """
         (function() {
             if (window.__museResourceWatcher) return;
@@ -1099,6 +1225,59 @@ object PembantuWebViewMuse {
                     }
                     var avatarUrl = avatarImg ? (avatarImg.currentSrc || avatarImg.src || '') : '';
 
+                    var teksAll = document.body ? (document.body.innerText || '') : '';
+                    var limitVideoAktif = false;
+                    var infoLimitVideo = '';
+                    var reVideo = /(video\s+(?:generation\s+)?limit|7[- ]?day\s+video|weekly\s+video\s+limit|reached\s+your\s+video|limit\s+(?:pembuatan\s+|generasi\s+)?video|batas\s+(?:pembuatan\s+|generasi\s+)?video|kuota\s+video\s+habis|视频生成.{0,8}(?:限制|上限|用完)|7\s*天.{0,6}视频|비디오\s*생성\s*(?:한도|제한)|7일.{0,6}비디오)/i;
+                    var barisAll = teksAll.split('\n');
+                    for (var bi = 0; bi < barisAll.length && bi < 400; bi++) {
+                        var bt = barisAll[bi].trim();
+                        if (bt && bt.length <= 220 && reVideo.test(bt)) {
+                            limitVideoAktif = true;
+                            infoLimitVideo = bt.slice(0, 120);
+                            break;
+                        }
+                    }
+                    var jumlahTugasTerjadwal = 0;
+                    var mTasks = teksAll.match(/(?:scheduled\s+tasks?|upcoming|goals?)[^\n]{0,20}(\d{1,3})/i);
+                    if (mTasks) jumlahTugasTerjadwal = parseInt(mTasks[1], 10) || 0;
+                    var konektorList = [];
+                    var kamusKonektor = ['WhatsApp', 'Gmail', 'Google Calendar', 'Instagram', 'Slack', 'Shopify', 'Stripe', 'Notion', 'Canva', 'Zoom', 'DoorDash', 'Grubhub', 'Uber Eats'];
+                    for (var ki = 0; ki < kamusKonektor.length; ki++) {
+                        if (teksAll.indexOf(kamusKonektor[ki]) >= 0) konektorList.push(kamusKonektor[ki]);
+                    }
+                    var izinTerdeteksi = '';
+                    if (/always\s+allow|selalu\s+izinkan/i.test(teksAll)) izinTerdeteksi = 'Always allow';
+                    else if (/always\s+ask|selalu\s+tanya/i.test(teksAll)) izinTerdeteksi = 'Always ask';
+                    var interestsIklanAktif = null;
+                    var switches = document.querySelectorAll('[role="switch"], input[type="checkbox"]');
+                    for (var si = 0; si < switches.length; si++) {
+                        var sw = switches[si];
+                        var wadahSw = sw.closest('label, section, div');
+                        var teksSw = wadahSw ? (wadahSw.innerText || '') : '';
+                        if (/interests/i.test(teksSw) && /ads?|iklan|personaliz/i.test(teksSw)) {
+                            var ac = sw.getAttribute('aria-checked');
+                            if (ac === 'true' || sw.checked === true) interestsIklanAktif = true;
+                            else if (ac === 'false' || sw.checked === false) interestsIklanAktif = false;
+                            break;
+                        }
+                    }
+                    var mediaTerakhirUrl = '';
+                    var refSet = window.__museRefUploadSet || {};
+                    var mediaEls = document.querySelectorAll('video source, video, img');
+                    for (var mi = mediaEls.length - 1; mi >= 0; mi--) {
+                        var me = mediaEls[mi];
+                        var msrc = me.currentSrc || me.src || '';
+                        if (!msrc || msrc.indexOf('http') !== 0 || refSet[msrc]) continue;
+                        if (me.tagName === 'IMG') {
+                            if (/avatar|profile|logo|favicon|\.svg|googleusercontent|fbcdn|gravatar/i.test(msrc)) continue;
+                            var mr = me.getBoundingClientRect();
+                            if (mr.width < 180 || mr.height < 140) continue;
+                        }
+                        mediaTerakhirUrl = msrc.slice(0, 512);
+                        break;
+                    }
+
                     var metaObj = {
                         idVm: idVm,
                         tipeVm: tipeVm,
@@ -1113,7 +1292,14 @@ object PembantuWebViewMuse {
                         totalTokenEkstra: totalTokenEkstra,
                         sisaTokenEkstra: sisaTokenEkstra,
                         statusAuth: authSt,
-                        avatarUrl: avatarUrl
+                        avatarUrl: avatarUrl,
+                        limitVideoAktif: limitVideoAktif,
+                        infoLimitVideo: infoLimitVideo,
+                        jumlahTugasTerjadwal: jumlahTugasTerjadwal,
+                        daftarKonektorTerdeteksi: konektorList,
+                        izinTerdeteksi: izinTerdeteksi,
+                        interestsIklanAktif: interestsIklanAktif,
+                        mediaTerakhirUrl: mediaTerakhirUrl
                     };
                     var hash = JSON.stringify(metaObj);
                     if (hash !== __terakhirHash && window.MuseUnduhBridge) {

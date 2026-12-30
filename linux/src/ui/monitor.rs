@@ -9,7 +9,7 @@ use gtk::prelude::*;
 
 use crate::data::{jaringan, telemetri};
 use crate::inti::format_kuota::ringkasan_token_ekstra;
-use crate::inti::model::{AktivitasHarian, ModeAutoApprove};
+use crate::inti::model::{AktivitasHarian, ModeAutoApprove, SnapshotKuotaHarian};
 use crate::tema::{apakah_tema_gelap, token_canvas, TokenWarnaCanvas};
 use crate::ui::komponen::{
     bersihkan_kotak, buat_label, buat_lencana_miring, buat_tombol_segidelapan, buat_widget_avatar_berstatus,
@@ -36,6 +36,9 @@ pub struct HalamanMonitor {
     switch_latar: gtk::Switch,
     kotak_kuota: gtk::Box,
     kotak_log: gtk::Box,
+    data_tren_14h: Rc<RefCell<Vec<SnapshotKuotaHarian>>>,
+    kanvas_tren_14h: gtk::DrawingArea,
+    kotak_audit: gtk::Box,
 }
 
 impl HalamanMonitor {
@@ -48,12 +51,13 @@ impl HalamanMonitor {
             .build();
 
         let pembungkus = gtk::Box::new(gtk::Orientation::Vertical, 16);
-        pembungkus.set_halign(gtk::Align::Center);
-        pembungkus.set_size_request(860, -1);
+        pembungkus.set_halign(gtk::Align::Fill);
+        pembungkus.set_hexpand(true);
+        pembungkus.set_size_request(320, -1);
         pembungkus.set_margin_top(18);
-        pembungkus.set_margin_bottom(108);
-        pembungkus.set_margin_start(20);
-        pembungkus.set_margin_end(20);
+        pembungkus.set_margin_bottom(132);
+        pembungkus.set_margin_start(24);
+        pembungkus.set_margin_end(24);
 
         // Header persis LayarMonitor.kt
         let header = gtk::Box::new(gtk::Orientation::Horizontal, 12);
@@ -192,10 +196,52 @@ impl HalamanMonitor {
         isi_log.append(&kotak_log);
         pembungkus.append(&bungkus_panel_koma(konteks, &isi_log, OpsiPanelKoma::default()));
 
+        // 5. Analitik Tren Kuota 14 Hari + Ekspor CSV/JSON
+        let isi_tren = gtk::Box::new(gtk::Orientation::Vertical, 10);
+        isi_tren.set_margin_top(16);
+        isi_tren.set_margin_bottom(16);
+        isi_tren.set_margin_start(18);
+        isi_tren.set_margin_end(18);
+        let header_tren = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let lbl_tren = buat_label("Tren Kuota 14 Hari", &["subjudul-bagian"]);
+        lbl_tren.set_hexpand(true);
+        let btn_csv = gtk::Button::with_label("Ekspor CSV");
+        btn_csv.add_css_class("btn-sekunder");
+        let btn_json = gtk::Button::with_label("Ekspor JSON");
+        btn_json.add_css_class("btn-sekunder");
+        header_tren.append(&lbl_tren);
+        header_tren.append(&btn_csv);
+        header_tren.append(&btn_json);
+        isi_tren.append(&header_tren);
+        let kanvas_tren_14h = gtk::DrawingArea::new();
+        kanvas_tren_14h.set_content_height(130);
+        kanvas_tren_14h.set_hexpand(true);
+        isi_tren.append(&kanvas_tren_14h);
+        isi_tren.append(&buat_label(
+            "Menampilkan rata-rata sisa kuota mingguan (%) dari snapshot harian lokal.",
+            &["teks-sekunder"],
+        ));
+        pembungkus.append(&bungkus_panel_koma(konteks, &isi_tren, OpsiPanelKoma::default()));
+
+        // 6. Audit Fitur Muse (Tasks, Connectors, Permissions & Interests)
+        let isi_audit = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        isi_audit.set_margin_top(16);
+        isi_audit.set_margin_bottom(16);
+        isi_audit.set_margin_start(18);
+        isi_audit.set_margin_end(18);
+        isi_audit.append(&buat_label(
+            "Audit Fitur & Privasi Muse",
+            &["subjudul-bagian"],
+        ));
+        let kotak_audit = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        isi_audit.append(&kotak_audit);
+        pembungkus.append(&bungkus_panel_koma(konteks, &isi_audit, OpsiPanelKoma::default()));
+
         scroll.set_child(Some(&pembungkus));
         widget.append(&scroll);
 
         let data_7_hari = Rc::new(RefCell::new(Vec::new()));
+        let data_tren_14h = Rc::new(RefCell::new(Vec::new()));
         let nilai_fraksi_dot = Rc::new(RefCell::new([0.0_f64; 3]));
 
         let halaman = Rc::new(Self {
@@ -217,7 +263,40 @@ impl HalamanMonitor {
             switch_latar,
             kotak_kuota,
             kotak_log,
+            data_tren_14h: data_tren_14h.clone(),
+            kanvas_tren_14h: kanvas_tren_14h.clone(),
+            kotak_audit,
         });
+
+        {
+            let ctx = konteks.clone();
+            let dt = data_tren_14h.clone();
+            kanvas_tren_14h.set_draw_func(move |_a, cr, w, h| {
+                let p = ctx.brankas.muat_pengaturan();
+                let tok = token_canvas(apakah_tema_gelap(p.mode_tema));
+                gambar_grafik_tren_14h(cr, w as f64, h as f64, &dt.borrow(), tok);
+            });
+        }
+        {
+            let ctx = konteks.clone();
+            btn_csv.connect_clicked(move |_| {
+                let path = ctx.brankas.dir_unduhan().join("tren_kuota_14_hari.csv");
+                match ctx.brankas.ekspor_tren_csv(&path) {
+                    Ok(n) => ctx.tampilkan_toast(&format!("{n} baris diekspor ke {}", path.display())),
+                    Err(e) => ctx.tampilkan_toast(&e),
+                }
+            });
+        }
+        {
+            let ctx = konteks.clone();
+            btn_json.connect_clicked(move |_| {
+                let path = ctx.brankas.dir_unduhan().join("tren_kuota_14_hari.json");
+                match ctx.brankas.ekspor_tren_json(&path) {
+                    Ok(n) => ctx.tampilkan_toast(&format!("{n} baris diekspor ke {}", path.display())),
+                    Err(e) => ctx.tampilkan_toast(&e),
+                }
+            });
+        }
 
         for (idx, area) in [(0, &kanvas_dot_1), (1, &kanvas_dot_2), (2, &kanvas_dot_3)] {
             let ctx = konteks.clone();
@@ -363,7 +442,7 @@ impl HalamanMonitor {
                 &["teks-sekunder"],
             ));
         } else {
-            for akun in akun_list {
+            for akun in &akun_list {
                 let res = peta_res.get(&akun.id);
                 let aktif_ram = sesi_aktif.contains_key(&akun.id);
                 let baris = gtk::Box::new(gtk::Orientation::Vertical, 6);
@@ -511,6 +590,61 @@ impl HalamanMonitor {
                 self.kotak_log.append(&row);
             }
         }
+
+        // Perbarui Tren 14 Hari
+        let tren = self.konteks.brankas.muat_tren_kuota_14_hari();
+        *self.data_tren_14h.borrow_mut() = tren;
+        self.kanvas_tren_14h.queue_draw();
+
+        // Perbarui Audit Fitur & Privasi Muse
+        bersihkan_kotak(&self.kotak_audit);
+        if akun_list.is_empty() {
+            self.kotak_audit.append(&buat_label(
+                "Tambahkan akun untuk melihat hasil audit.",
+                &["teks-sekunder"],
+            ));
+        } else {
+            for akun in &akun_list {
+                let res = peta_res.get(&akun.id);
+                let row = gtk::Box::new(gtk::Orientation::Vertical, 2);
+                row.add_css_class("kartu-tracker-dalam");
+                let vid_txt = match res {
+                    Some(r) if r.limit_video_aktif => format!("LIMIT VIDEO ({})", r.info_limit_video),
+                    _ => "Siap Video".to_string(),
+                };
+                let kon_txt = res
+                    .filter(|r| !r.daftar_konektor_terdeteksi.is_empty())
+                    .map(|r| r.daftar_konektor_terdeteksi.join(", "))
+                    .unwrap_or_else(|| "Belum terdeteksi (buka halaman Connectors/Settings)".to_string());
+                let task_txt = res.map(|r| r.jumlah_tugas_terjadwal).unwrap_or(0);
+                let perm_txt = res
+                    .map(|r| r.izin_terdeteksi.as_str())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("-");
+                let interests_txt = match res.and_then(|r| r.interests_iklan_aktif) {
+                    Some(true) => "AKTIF (disarankan matikan di Settings -> Data controls)",
+                    Some(false) => "Nonaktif (aman)",
+                    None => "Belum terdeteksi",
+                };
+                row.append(&buat_label(
+                    &format!("{} • {}", akun.alias, vid_txt),
+                    &[if res.is_some_and(|r| r.limit_video_aktif) {
+                        "teks-merah"
+                    } else {
+                        "teks-hijau"
+                    }],
+                ));
+                row.append(&buat_label(
+                    &format!("Tugas terjadwal: {task_txt} | Izin: {perm_txt} | Interests iklan: {interests_txt}"),
+                    &["teks-sekunder"],
+                ));
+                row.append(&buat_label(
+                    &format!("Konektor: {kon_txt}"),
+                    &["teks-sekunder"],
+                ));
+                self.kotak_audit.append(&row);
+            }
+        }
     }
 }
 
@@ -627,6 +761,74 @@ fn gambar_grafik_7_hari(
         if let Ok(ext) = cr.text_extents(&item.label_hari) {
             cr.move_to(cx - ext.width() / 2.0, pad_top + area_h + 18.0);
             let _ = cr.show_text(&item.label_hari);
+        }
+    }
+}
+
+fn gambar_grafik_tren_14h(
+    cr: &gtk::cairo::Context,
+    w: f64,
+    h: f64,
+    data: &[SnapshotKuotaHarian],
+    tok: TokenWarnaCanvas,
+) {
+    cr.set_source_rgb(tok.kartu_utama.0, tok.kartu_utama.1, tok.kartu_utama.2);
+    let _ = cr.paint();
+
+    if data.is_empty() {
+        cr.set_source_rgb(tok.teks_sekunder.0, tok.teks_sekunder.1, tok.teks_sekunder.2);
+        cr.select_font_face("Sans", gtk::cairo::FontSlant::Normal, gtk::cairo::FontWeight::Normal);
+        cr.set_font_size(12.0);
+        cr.move_to(14.0, h * 0.52);
+        let _ = cr.show_text("Belum ada snapshot kuota harian. Sinkronkan akun untuk mulai merekam tren.");
+        return;
+    }
+
+    let mut per_tgl: std::collections::BTreeMap<String, (i64, i64)> = std::collections::BTreeMap::new();
+    for s in data {
+        if s.persen_mingguan >= 0 {
+            let e = per_tgl.entry(s.tanggal_iso.clone()).or_insert((0, 0));
+            e.0 += s.persen_mingguan as i64;
+            e.1 += 1;
+        }
+    }
+    let titik: Vec<(String, f64)> = per_tgl
+        .into_iter()
+        .map(|(t, (sum, cnt))| (t, (sum as f64) / (cnt.max(1) as f64)))
+        .collect();
+    if titik.is_empty() {
+        return;
+    }
+
+    let pad_x = 12.0;
+    let pad_top = 12.0;
+    let pad_bot = 24.0;
+    let area_w = (w - pad_x * 2.0).max(40.0);
+    let area_h = (h - pad_top - pad_bot).max(24.0);
+    let slot_w = area_w / titik.len() as f64;
+    let bar_w = (slot_w * 0.65).clamp(12.0, 44.0);
+
+    cr.select_font_face("Sans", gtk::cairo::FontSlant::Normal, gtk::cairo::FontWeight::Bold);
+    for (idx, (tgl, rata)) in titik.iter().enumerate() {
+        let cx = pad_x + slot_w * (idx as f64 + 0.5);
+        let x0 = cx - bar_w / 2.0;
+        let bh = ((rata / 100.0).clamp(0.0, 1.0) * area_h).max(6.0);
+        let y0 = pad_top + area_h - bh;
+
+        cr.set_source_rgb(tok.kartu_sekunder.0, tok.kartu_sekunder.1, tok.kartu_sekunder.2);
+        cr.rectangle(x0, pad_top, bar_w, area_h);
+        let _ = cr.fill();
+
+        cr.set_source_rgb(tok.aksen_tint.0, tok.aksen_tint.1, tok.aksen_tint.2);
+        cr.rectangle(x0, y0, bar_w, bh);
+        let _ = cr.fill();
+
+        let pendek = if tgl.len() >= 10 { &tgl[5..10] } else { tgl.as_str() };
+        cr.set_source_rgb(tok.teks_sekunder.0, tok.teks_sekunder.1, tok.teks_sekunder.2);
+        cr.set_font_size(9.5);
+        if let Ok(ext) = cr.text_extents(pendek) {
+            cr.move_to(cx - ext.width() / 2.0, pad_top + area_h + 16.0);
+            let _ = cr.show_text(pendek);
         }
     }
 }

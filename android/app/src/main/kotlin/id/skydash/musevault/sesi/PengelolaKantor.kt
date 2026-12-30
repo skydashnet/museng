@@ -11,6 +11,7 @@ import android.os.IBinder
 import android.os.Message
 import android.os.Messenger
 import androidx.core.content.ContextCompat
+import id.skydash.musevault.core.FiturMuse
 import id.skydash.musevault.core.Hasil
 import id.skydash.musevault.core.KesalahanAplikasi
 import id.skydash.musevault.core.ModeKantor
@@ -19,6 +20,7 @@ import id.skydash.musevault.core.PeranKantor
 import id.skydash.musevault.core.PesertaKantorInfo
 import id.skydash.musevault.core.SkillKantorRingkas
 import id.skydash.musevault.core.TranskripRingkas
+import id.skydash.musevault.data.jaringan.SinkronWebDavDanGlimmer
 import id.skydash.musevault.data.kantor.PenyimpanKantor
 import id.skydash.musevault.data.kantor.PenyimpanSkillKantor
 import id.skydash.musevault.data.penyimpanan.GudangAkunLokal
@@ -366,6 +368,7 @@ class PengelolaKantor(
             langkah: String,
             gagal: Boolean = false,
         ) {
+            val mediaList = if (!gagal) FiturMuse.ekstrakUrlMediaDariTeks(isi) else emptyList()
             val p = PesanKantor(
                 id = UUID.randomUUID().toString(),
                 idMisi = idMisi,
@@ -377,6 +380,7 @@ class PengelolaKantor(
                 tipe = tipe,
                 waktuMillis = System.currentTimeMillis(),
                 gagal = gagal,
+                daftarMediaUrl = mediaList,
             )
             val basis = (_misiAktif.value?.takeIf { it.id == idMisi } ?: misi)
             misi = basis.copy(
@@ -608,6 +612,7 @@ class PengelolaKantor(
             langkah: String,
             gagal: Boolean = false,
         ) {
+            val mediaList = if (!gagal) FiturMuse.ekstrakUrlMediaDariTeks(isi) else emptyList()
             val p = PesanKantor(
                 id = UUID.randomUUID().toString(),
                 idMisi = idMisi,
@@ -619,6 +624,7 @@ class PengelolaKantor(
                 tipe = tipe,
                 waktuMillis = System.currentTimeMillis(),
                 gagal = gagal,
+                daftarMediaUrl = mediaList,
             )
             val basis = (_misiAktif.value?.takeIf { it.id == idMisi } ?: misi)
             misi = basis.copy(
@@ -935,6 +941,54 @@ class PengelolaKantor(
     }
 
     private suspend fun kirimPromptKeAkun(
+        akun: AkunMuse,
+        prompt: String,
+        maksIkatanAktif: Int,
+    ): Pair<Boolean, String> {
+        val mediaRelay = _misiAktif.value?.daftarPesan
+            ?.asReversed()
+            ?.take(6)
+            ?.flatMap { it.daftarMediaUrl }
+            ?.distinct()
+            ?.take(4)
+            .orEmpty()
+        val promptFinal = if (mediaRelay.isNotEmpty()) {
+            buildString {
+                append(prompt)
+                append("\n\n[Auto-Relay Media dari giliran sebelumnya]:\n")
+                mediaRelay.forEach { append("- ").append(it).append('\n') }
+            }
+        } else {
+            prompt
+        }
+
+        val (ok, isi) = kirimPromptKeAkunTunggal(akun, promptFinal, maksIkatanAktif)
+        if (ok) return true to isi
+
+        val peng = runCatching { gudangAkunLokal.amatiPengaturan().first() }.getOrNull()
+        if (peng?.autoHandoffKuota == true) {
+            val butuhVideo = prompt.contains("video", ignoreCase = true)
+            val semua = (gudangAkunLokal.ambilSemuaAkun() as? Hasil.Sukses)?.data.orEmpty()
+            val cadangan = semua.firstOrNull { it.id != akun.id }
+            if (cadangan != null && !butuhVideo) {
+                val (ok2, isi2) = kirimPromptKeAkunTunggal(cadangan, promptFinal, maksIkatanAktif)
+                if (ok2) return true to "[Handoff otomatis ${akun.alias} -> ${cadangan.alias}]\n$isi2"
+            } else if (cadangan != null) {
+                val (ok2, isi2) = kirimPromptKeAkunTunggal(cadangan, promptFinal, maksIkatanAktif)
+                if (ok2) return true to "[Handoff video ${akun.alias} -> ${cadangan.alias}]\n$isi2"
+            }
+        }
+
+        if (peng?.glimmerLokal?.aktif == true && peng.glimmerLokal.gunakanDiKantor) {
+            val hasilLokal = SinkronWebDavDanGlimmer.kirimChatGlimmer(peng.glimmerLokal, promptFinal)
+            if (hasilLokal is Hasil.Sukses) {
+                return true to "[Fallback Lokal ${peng.glimmerLokal.namaModel}]\n${hasilLokal.data}"
+            }
+        }
+        return false to isi
+    }
+
+    private suspend fun kirimPromptKeAkunTunggal(
         akun: AkunMuse,
         prompt: String,
         maksIkatanAktif: Int,

@@ -1,9 +1,16 @@
 package id.skydash.musevault.data.telemetri
 
 import android.content.Context
+import id.skydash.musevault.core.BarisTrenKuota
+import id.skydash.musevault.core.FiturMuse
 import id.skydash.musevault.core.KonstantaMuse
+import id.skydash.musevault.core.PemformatKuotaToken
 import id.skydash.musevault.domain.model.InfoResourceMuse
+import id.skydash.musevault.domain.model.SnapshotKuotaHarian
 import id.skydash.musevault.domain.repository.PengelolaResourceMuse
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -38,6 +45,29 @@ private data class ResourceMuseDto(
     val sisaTokenEkstra: String = "",
     val statusAuth: String = "",
     val sinkronPadaMillis: Long = 0L,
+    val limitVideoAktif: Boolean = false,
+    val infoLimitVideo: String = "",
+    val jumlahTugasTerjadwal: Int = 0,
+    val daftarKonektorTerdeteksi: List<String> = emptyList(),
+    val izinTerdeteksi: String = "",
+    val interestsIklanAktif: Boolean? = null,
+    val mediaTerakhirUrl: String = "",
+)
+
+@Serializable
+private data class TrenKuotaDto(
+    val daftar: List<SnapshotKuotaDto> = emptyList(),
+)
+
+@Serializable
+private data class SnapshotKuotaDto(
+    val tanggalIso: String = "",
+    val idAkun: String = "",
+    val namaAkun: String = "",
+    val persenMingguan: Int = -1,
+    val persenEkstraSisa: Int = -1,
+    val sisaTokenTeks: String = "",
+    val limitVideoAktif: Boolean = false,
 )
 
 /**
@@ -109,8 +139,16 @@ class PenyimpanResourceMuse(
                     sisaTokenEkstra = info.sisaTokenEkstra.ifBlank { sebelumnya?.sisaTokenEkstra.orEmpty() },
                     statusAuth = info.statusAuth.ifBlank { sebelumnya?.statusAuth.orEmpty() },
                     sinkronPadaMillis = if (info.sinkronPadaMillis > 0L) info.sinkronPadaMillis else (sebelumnya?.sinkronPadaMillis ?: 0L),
+                    limitVideoAktif = if (info.infoLimitVideo.isNotBlank() || info.limitVideoAktif) info.limitVideoAktif else (sebelumnya?.limitVideoAktif ?: false),
+                    infoLimitVideo = info.infoLimitVideo.ifBlank { sebelumnya?.infoLimitVideo.orEmpty() },
+                    jumlahTugasTerjadwal = if (info.jumlahTugasTerjadwal > 0) info.jumlahTugasTerjadwal else (sebelumnya?.jumlahTugasTerjadwal ?: 0),
+                    daftarKonektorTerdeteksi = info.daftarKonektorTerdeteksi.ifEmpty { sebelumnya?.daftarKonektorTerdeteksi.orEmpty() },
+                    izinTerdeteksi = info.izinTerdeteksi.ifBlank { sebelumnya?.izinTerdeteksi.orEmpty() },
+                    interestsIklanAktif = info.interestsIklanAktif ?: sebelumnya?.interestsIklanAktif,
+                    mediaTerakhirUrl = info.mediaTerakhirUrl.ifBlank { sebelumnya?.mediaTerakhirUrl.orEmpty() },
                 )
                 tulisMetaAtomik(gabungan)
+                catatSnapshotTrenInternal(gabungan)
                 val petaBaru = _semua.value.toMutableMap()
                 petaBaru[info.idAkun] = gabungan
                 _semua.value = petaBaru
@@ -213,6 +251,13 @@ class PenyimpanResourceMuse(
         sisaTokenEkstra = sisaTokenEkstra,
         statusAuth = statusAuth,
         sinkronPadaMillis = sinkronPadaMillis,
+        limitVideoAktif = limitVideoAktif,
+        infoLimitVideo = infoLimitVideo,
+        jumlahTugasTerjadwal = jumlahTugasTerjadwal,
+        daftarKonektorTerdeteksi = daftarKonektorTerdeteksi,
+        izinTerdeteksi = izinTerdeteksi,
+        interestsIklanAktif = interestsIklanAktif,
+        mediaTerakhirUrl = mediaTerakhirUrl,
     )
 
     private fun tulisMetaAtomik(info: InfoResourceMuse) {
@@ -236,12 +281,87 @@ class PenyimpanResourceMuse(
             sisaTokenEkstra = info.sisaTokenEkstra,
             statusAuth = info.statusAuth,
             sinkronPadaMillis = info.sinkronPadaMillis,
+            limitVideoAktif = info.limitVideoAktif,
+            infoLimitVideo = info.infoLimitVideo,
+            jumlahTugasTerjadwal = info.jumlahTugasTerjadwal,
+            daftarKonektorTerdeteksi = info.daftarKonektorTerdeteksi,
+            izinTerdeteksi = info.izinTerdeteksi,
+            interestsIklanAktif = info.interestsIklanAktif,
+            mediaTerakhirUrl = info.mediaTerakhirUrl,
         )
         sementara.writeText(json.encodeToString(dto))
         if (!sementara.renameTo(tujuan)) {
             sementara.copyTo(tujuan, overwrite = true)
             sementara.delete()
         }
+    }
+
+    private fun catatSnapshotTrenInternal(info: InfoResourceMuse, namaAkun: String = info.idAkun.take(8)) {
+        if (info.persenKuotaMingguan == null && info.persenKuotaEkstra == null) return
+        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val cal = Calendar.getInstance()
+        val hariIni = fmt.format(cal.time)
+        cal.add(Calendar.DAY_OF_YEAR, -13)
+        val batasHari = fmt.format(cal.time)
+        val berkas = File(dirMeta, "tren_kuota.json")
+        val lama = runCatching {
+            if (berkas.exists()) json.decodeFromString<TrenKuotaDto>(berkas.readText()).daftar else emptyList()
+        }.getOrDefault(emptyList())
+        val ekstra = PemformatKuotaToken.ringkasanTokenEkstra(
+            info.totalTokenEkstra,
+            info.sisaTokenEkstra,
+            info.infoKuotaEkstra,
+            info.persenKuotaEkstra,
+        )
+        val sisaPctEkstra = ekstra?.persenTerpakai?.let { (100 - it).coerceIn(0, 100) } ?: -1
+        val baru = lama.filter {
+            it.tanggalIso >= batasHari && !(it.tanggalIso == hariIni && it.idAkun == info.idAkun)
+        } + SnapshotKuotaDto(
+            tanggalIso = hariIni,
+            idAkun = info.idAkun,
+            namaAkun = namaAkun,
+            persenMingguan = info.persenKuotaMingguan ?: -1,
+            persenEkstraSisa = sisaPctEkstra,
+            sisaTokenTeks = ekstra?.sisaTeks.orEmpty(),
+            limitVideoAktif = info.limitVideoAktif,
+        )
+        val dirapikan = baru.sortedWith(compareBy({ it.tanggalIso }, { it.namaAkun })).takeLast(280)
+        runCatching { berkas.writeText(json.encodeToString(TrenKuotaDto(dirapikan))) }
+    }
+
+    suspend fun muatTrenKuota14Hari(): List<SnapshotKuotaHarian> = withContext(Dispatchers.IO) {
+        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -13) }
+        val batas = fmt.format(cal.time)
+        val berkas = File(dirMeta, "tren_kuota.json")
+        val daftar = runCatching {
+            if (berkas.exists()) json.decodeFromString<TrenKuotaDto>(berkas.readText()).daftar else emptyList()
+        }.getOrDefault(emptyList())
+        daftar.filter { it.tanggalIso >= batas }.map {
+            SnapshotKuotaHarian(
+                tanggalIso = it.tanggalIso,
+                idAkun = it.idAkun,
+                namaAkun = it.namaAkun,
+                persenMingguan = it.persenMingguan,
+                persenEkstraSisa = it.persenEkstraSisa,
+                sisaTokenTeks = it.sisaTokenTeks,
+                limitVideoAktif = it.limitVideoAktif,
+            )
+        }
+    }
+
+    suspend fun bangunCsvTren14Hari(): String {
+        val rows = muatTrenKuota14Hari().map {
+            BarisTrenKuota(it.tanggalIso, it.idAkun, it.namaAkun, it.persenMingguan, it.persenEkstraSisa, it.sisaTokenTeks, it.limitVideoAktif)
+        }
+        return FiturMuse.bangunCsvTrenKuota(rows)
+    }
+
+    suspend fun bangunJsonTren14Hari(): String {
+        val rows = muatTrenKuota14Hari().map {
+            SnapshotKuotaDto(it.tanggalIso, it.idAkun, it.namaAkun, it.persenMingguan, it.persenEkstraSisa, it.sisaTokenTeks, it.limitVideoAktif)
+        }
+        return json.encodeToString(TrenKuotaDto(rows))
     }
 
     private fun berkasMeta(idAkun: String): File {

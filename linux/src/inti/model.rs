@@ -283,6 +283,104 @@ pub struct InfoResourceMuse {
     pub status_auth: String,
     pub path_avatar_lokal: String,
     pub sinkron_pada_millis: i64,
+    pub limit_video_aktif: bool,
+    pub info_limit_video: String,
+    pub reset_limit_video_millis: i64,
+    pub jumlah_tugas_terjadwal: i32,
+    pub daftar_konektor_terdeteksi: Vec<String>,
+    pub izin_terdeteksi: String,
+    pub interests_iklan_aktif: Option<bool>,
+    pub media_terakhir_url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SnapshotKuotaHarian {
+    pub tanggal_iso: String,
+    pub id_akun: String,
+    pub nama_akun: String,
+    pub persen_mingguan: i32,
+    pub persen_ekstra_sisa: i32,
+    pub sisa_token_teks: String,
+    pub limit_video_aktif: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct KonfigurasiWebDav {
+    pub aktif: bool,
+    pub url_endpoint: String,
+    pub nama_pengguna: String,
+    pub kata_sandi: String,
+    pub nama_file: String,
+}
+
+impl Default for KonfigurasiWebDav {
+    fn default() -> Self {
+        Self {
+            aktif: false,
+            url_endpoint: String::new(),
+            nama_pengguna: String::new(),
+            kata_sandi: String::new(),
+            nama_file: "skymuse_backup.musebak".to_string(),
+        }
+    }
+}
+
+impl KonfigurasiWebDav {
+    pub fn url_lengkap(&self) -> String {
+        let base = self.url_endpoint.trim().trim_end_matches('/');
+        let file = self.nama_file.trim().trim_start_matches('/');
+        if base.is_empty() {
+            String::new()
+        } else if file.is_empty() {
+            format!("{base}/skymuse_backup.musebak")
+        } else if base.ends_with(".musebak") {
+            base.to_string()
+        } else {
+            format!("{base}/{file}")
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct KonfigurasiGlimmerLokal {
+    pub aktif: bool,
+    pub url_base: String,
+    pub nama_model: String,
+    pub api_key: String,
+    pub gunakan_di_kantor: bool,
+}
+
+impl Default for KonfigurasiGlimmerLokal {
+    fn default() -> Self {
+        Self {
+            aktif: false,
+            url_base: "http://127.0.0.1:8080/v1".to_string(),
+            nama_model: "Muse-Glimmer-1.5-30B".to_string(),
+            api_key: String::new(),
+            gunakan_di_kantor: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct KonfigurasiRelayMobile {
+    pub aktif: bool,
+    pub port: u16,
+    pub token_kunci_b64: String,
+}
+
+impl Default for KonfigurasiRelayMobile {
+    fn default() -> Self {
+        Self {
+            aktif: false,
+            port: 8787,
+            token_kunci_b64: String::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -321,6 +419,10 @@ pub struct PengaturanAplikasi {
     pub pin_salt: Option<String>,
     pub nama_pemberi_misi: String,
     pub auto_approve_latar_aktif: bool,
+    pub auto_handoff_kuota: bool,
+    pub webdav: KonfigurasiWebDav,
+    pub glimmer_lokal: KonfigurasiGlimmerLokal,
+    pub relay_mobile: KonfigurasiRelayMobile,
 }
 
 impl Default for PengaturanAplikasi {
@@ -331,6 +433,10 @@ impl Default for PengaturanAplikasi {
             pin_salt: None,
             nama_pemberi_misi: "Boss".to_string(),
             auto_approve_latar_aktif: false,
+            auto_handoff_kuota: true,
+            webdav: KonfigurasiWebDav::default(),
+            glimmer_lokal: KonfigurasiGlimmerLokal::default(),
+            relay_mobile: KonfigurasiRelayMobile::default(),
         }
     }
 }
@@ -471,6 +577,7 @@ pub struct PesanKantor {
     pub tipe: TipePesanKantor,
     pub waktu_millis: i64,
     pub gagal: bool,
+    pub daftar_media_url: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

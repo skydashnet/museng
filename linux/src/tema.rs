@@ -171,9 +171,14 @@ window, .latar-utama {{
     padding: 4px;
     min-width: 0;
     min-height: 0;
+    transition: transform 120ms cubic-bezier(0.22, 1, 0.36, 1), opacity 120ms ease;
 }}
-.btn-transparan:hover {{
+.btn-transparan:hover, menubutton.btn-transparan > button:hover {{
     opacity: 0.90;
+    transform: scale(1.03);
+}}
+.btn-transparan:active, menubutton.btn-transparan > button:active {{
+    transform: scale(0.94);
 }}
 .btn-utama {{
     background-color: {aksen};
@@ -182,11 +187,17 @@ window, .latar-utama {{
     border: 1.8px solid {tinta};
     border-radius: 4px;
     font-weight: 900;
-    padding: 8px 14px;
+    padding: 9px 15px;
     box-shadow: 3px 3px 0px {bayangan};
+    transition: transform 120ms cubic-bezier(0.22, 1, 0.36, 1), opacity 120ms ease;
 }}
 .btn-utama:hover {{
-    opacity: 0.92;
+    opacity: 0.94;
+    transform: translate(-1px, -1px);
+}}
+.btn-utama:active {{
+    transform: translate(2px, 2px);
+    box-shadow: 1px 1px 0px {bayangan};
 }}
 .btn-tinta {{
     background-color: {tinta};
@@ -206,6 +217,14 @@ window, .latar-utama {{
     font-weight: 800;
     padding: 7px 12px;
     box-shadow: 2.5px 2.5px 0px {bayangan};
+    transition: transform 120ms cubic-bezier(0.22, 1, 0.36, 1), opacity 120ms ease;
+}}
+.btn-sekunder:hover {{
+    transform: translate(-1px, -1px);
+}}
+.btn-sekunder:active {{
+    transform: translate(2px, 2px);
+    box-shadow: 1px 1px 0px {bayangan};
 }}
 .btn-bahaya {{
     background-color: {bg_kartu};
@@ -215,6 +234,10 @@ window, .latar-utama {{
     border-radius: 4px;
     font-weight: 800;
     padding: 7px 12px;
+    transition: transform 120ms cubic-bezier(0.22, 1, 0.36, 1), opacity 120ms ease;
+}}
+.btn-bahaya:active {{
+    transform: translate(1.5px, 1.5px);
 }}
 .teks-hijau {{
     color: {hijau};

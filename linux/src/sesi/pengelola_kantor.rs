@@ -10,6 +10,8 @@ use uuid::Uuid;
 use webkit6::glib;
 
 use crate::data::brankas::PenyimpanBrankas;
+use crate::data::jaringan;
+use crate::inti::fitur_muse::{ekstrak_url_media_dari_teks, pilih_akun_handoff_kuota};
 use crate::inti::kantor_prompt::{
     bangun_prompt_diskusi_peserta, bangun_prompt_lanjutan_boss, bangun_prompt_obrolan_antar_peran,
     bangun_prompt_pekerja, bangun_prompt_perencanaan_mandor, bangun_prompt_ringkasan_mandor,
@@ -248,6 +250,7 @@ impl PengelolaKantor {
             tipe: TipePesanKantor::BriefBoss,
             waktu_millis: sekarang,
             gagal: false,
+            daftar_media_url: Vec::new(),
         };
 
         let misi_awal = MisiKantor {
@@ -337,6 +340,7 @@ impl PengelolaKantor {
             tipe: TipePesanKantor::BriefBoss,
             waktu_millis: chrono::Utc::now().timestamp_millis(),
             gagal: false,
+            daftar_media_url: Vec::new(),
         };
 
         if sedang_berjalan {
@@ -425,6 +429,81 @@ impl PengelolaKantor {
         akun: &AkunMuse,
         prompt: &str,
     ) -> (bool, String) {
+        let mut prompt_final = prompt.to_string();
+        let media_relay: Vec<String> = self
+            .misi_aktif
+            .borrow()
+            .as_ref()
+            .map(|m| {
+                let mut urls = Vec::new();
+                for p in m.daftar_pesan.iter().rev().take(6) {
+                    for u in &p.daftar_media_url {
+                        if !urls.contains(u) {
+                            urls.push(u.clone());
+                            if urls.len() >= 4 {
+                                break;
+                            }
+                        }
+                    }
+                    if urls.len() >= 4 {
+                        break;
+                    }
+                }
+                urls
+            })
+            .unwrap_or_default();
+        if !media_relay.is_empty() {
+            prompt_final.push_str("\n\n[Auto-Relay Media dari giliran sebelumnya]:\n");
+            for u in &media_relay {
+                prompt_final.push_str(&format!("- {u}\n"));
+            }
+        }
+
+        let (ok, isi) = self.kirim_ke_akun_tunggal(akun, &prompt_final).await;
+        if ok {
+            return (true, isi);
+        }
+
+        let peng = self.brankas.muat_pengaturan();
+        if peng.auto_handoff_kuota {
+            let butuh_video = prompt.to_ascii_lowercase().contains("video");
+            let semua = self.brankas.muat_semua_akun();
+            let peta_res = self.brankas.muat_semua_resource();
+            if let Some(cadangan) = pilih_akun_handoff_kuota(&semua, &peta_res, &akun.id, butuh_video) {
+                let (ok2, isi2) = self.kirim_ke_akun_tunggal(&cadangan, &prompt_final).await;
+                if ok2 {
+                    return (
+                        true,
+                        format!("[Handoff kuota otomatis dari {} -> {}]\n{}", akun.alias, cadangan.alias, isi2),
+                    );
+                }
+            }
+        }
+
+        if peng.glimmer_lokal.aktif && peng.glimmer_lokal.gunakan_di_kantor {
+            let cfg = peng.glimmer_lokal.clone();
+            let p_glimmer = prompt_final.clone();
+            let (future, sinyal) = SinyalSatuKali::baru();
+            std::thread::spawn(move || {
+                let hasil = jaringan::kirim_chat_glimmer(&cfg, &p_glimmer);
+                SinyalSatuKali::selesaikan(&sinyal, hasil);
+            });
+            if let Ok(teks_lokal) = future.await {
+                return (
+                    true,
+                    format!("[Fallback Lokal {}]\n{}", peng.glimmer_lokal.nama_model, teks_lokal),
+                );
+            }
+        }
+
+        (false, isi)
+    }
+
+    async fn kirim_ke_akun_tunggal(
+        &self,
+        akun: &AkunMuse,
+        prompt: &str,
+    ) -> (bool, String) {
         let req_id = Uuid::new_v4().to_string();
         let (future, sinyal) = SinyalSatuKali::baru();
         self.pengelola_sesi.kirim_chat_kantor(
@@ -452,7 +531,22 @@ impl PengelolaKantor {
         }
     }
 
-    fn catat_pesan(&self, id_misi: &str, pesan: PesanKantor, langkah: &str) {
+    fn catat_pesan(&self, id_misi: &str, mut pesan: PesanKantor, langkah: &str) {
+        if !pesan.gagal {
+            let mut media = ekstrak_url_media_dari_teks(&pesan.isi);
+            if pesan.pengirim_id != "boss" {
+                if let Some(res) = self.brankas.muat_semua_resource().get(&pesan.pengirim_id) {
+                    if !res.media_terakhir_url.is_empty() && !media.contains(&res.media_terakhir_url) {
+                        media.push(res.media_terakhir_url.clone());
+                    }
+                }
+            }
+            for u in media {
+                if !pesan.daftar_media_url.contains(&u) {
+                    pesan.daftar_media_url.push(u);
+                }
+            }
+        }
         let mut opt = self.misi_aktif.borrow_mut();
         if let Some(m) = opt.as_mut().filter(|m| m.id == id_misi) {
             m.langkah_sekarang = langkah.to_string();
@@ -571,6 +665,7 @@ impl PengelolaKantor {
                             tipe: TipePesanKantor::Diskusi,
                             waktu_millis: chrono::Utc::now().timestamp_millis(),
                             gagal: !ok,
+                    daftar_media_url: Vec::new(),
                         },
                         &status_msg,
                     );
@@ -617,6 +712,7 @@ impl PengelolaKantor {
                     tipe: TipePesanKantor::HasilFinal,
                     waktu_millis: chrono::Utc::now().timestamp_millis(),
                     gagal: !ok_r,
+                    daftar_media_url: Vec::new(),
                 },
                 if ok_r { "Rapat selesai" } else { "Gagal merangkum" },
             );
@@ -658,6 +754,7 @@ impl PengelolaKantor {
                     tipe: TipePesanKantor::RencanaMandor,
                     waktu_millis: chrono::Utc::now().timestamp_millis(),
                     gagal: !ok_rec,
+                    daftar_media_url: Vec::new(),
                 },
                 "Mandor membagikan tugas",
             );
@@ -701,6 +798,7 @@ impl PengelolaKantor {
                         tipe: TipePesanKantor::HasilWorker,
                         waktu_millis: chrono::Utc::now().timestamp_millis(),
                         gagal: !ok_k,
+                        daftar_media_url: Vec::new(),
                     },
                     &format!("{} selesai laporan", ak_p.alias),
                 );
@@ -754,6 +852,7 @@ impl PengelolaKantor {
                                 tipe: TipePesanKantor::Diskusi,
                                 waktu_millis: chrono::Utc::now().timestamp_millis(),
                                 gagal: !ok_ob,
+                                daftar_media_url: Vec::new(),
                             },
                             &format!("{} berkoordinasi dengan tim", ak_ko.alias),
                         );
@@ -789,6 +888,7 @@ impl PengelolaKantor {
                     tipe: TipePesanKantor::HasilFinal,
                     waktu_millis: chrono::Utc::now().timestamp_millis(),
                     gagal: !ok_s,
+                    daftar_media_url: Vec::new(),
                 },
                 if ok_s { "Delegasi paralel selesai" } else { "Sintesis gagal" },
             );
@@ -870,6 +970,7 @@ impl PengelolaKantor {
                     tipe: TipePesanKantor::Diskusi,
                     waktu_millis: chrono::Utc::now().timestamp_millis(),
                     gagal: !ok,
+                    daftar_media_url: Vec::new(),
                 },
                 if ok { "Balasan lanjutan siap dibaca" } else { "Mandor gagal membalas" },
             );
@@ -922,6 +1023,7 @@ impl PengelolaKantor {
                     tipe: TipePesanKantor::Diskusi,
                     waktu_millis: chrono::Utc::now().timestamp_millis(),
                     gagal: !ok,
+                    daftar_media_url: Vec::new(),
                 },
                 &status_msg,
             );
@@ -963,6 +1065,7 @@ impl PengelolaKantor {
                     tipe: TipePesanKantor::HasilFinal,
                     waktu_millis: chrono::Utc::now().timestamp_millis(),
                     gagal: !ok_r,
+                    daftar_media_url: Vec::new(),
                 },
                 if ok_r { "Keputusan lanjutan siap dibaca" } else { "Mandor gagal merangkum" },
             );

@@ -2,6 +2,7 @@ package id.skydash.musevault.sesi
 
 import android.annotation.SuppressLint
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
@@ -9,6 +10,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.Message
 import android.os.Messenger
+import android.os.PowerManager
 import android.util.Log
 import android.view.View
 import android.webkit.CookieManager
@@ -315,11 +317,15 @@ abstract class LayananSesiHeadlessMuse : Service() {
                     hentikanSemua(stopDiri = true)
                     break
                 }
+                val powerMgr = getSystemService(Context.POWER_SERVICE) as? PowerManager
+                val layarAktif = powerMgr?.isInteractive ?: true
                 val wv = PenjagaProsesWebView.webViewVisual?.get() ?: webViewHeadless
                 if (wv != null && PenjagaProsesWebView.webViewVisual?.get() == null) {
-                    runCatching {
-                        wv.onResume()
-                        wv.resumeTimers()
+                    if (layarAktif) {
+                        runCatching {
+                            wv.onResume()
+                            wv.resumeTimers()
+                        }
                     }
                     PembantuWebViewMuse.jalankanScanDanKurasAutoApprove(
                         webView = wv,
@@ -329,7 +335,7 @@ abstract class LayananSesiHeadlessMuse : Service() {
                         penyimpanLog = wadah.penyimpanLogAutoApprove,
                     )
                 }
-                delay(5_000L)
+                delay(if (layarAktif) 15_000L else 45_000L)
             }
         }
     }
@@ -354,6 +360,10 @@ abstract class LayananSesiHeadlessMuse : Service() {
                 settings.apply {
                     javaScriptEnabled = true
                     domStorageEnabled = true
+                    cacheMode = WebSettings.LOAD_DEFAULT
+                    setSupportZoom(false)
+                    @Suppress("DEPRECATION")
+                    saveFormData = false
                     @Suppress("DEPRECATION")
                     databaseEnabled = true
                     @Suppress("DEPRECATION")
@@ -406,11 +416,12 @@ abstract class LayananSesiHeadlessMuse : Service() {
                         return true
                     }
                 }
+                // Gunakan resolusi virtual kompak agar framebuffer headless jauh lebih hemat RAM
                 measure(
-                    View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(540, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(960, View.MeasureSpec.EXACTLY),
                 )
-                layout(0, 0, 1080, 1920)
+                layout(0, 0, 540, 960)
                 if (akun.proxy.aktif) {
                     loadUrl(akun.urlAwal, mapOf("Accept-Language" to "en-US,en;q=0.9"))
                 } else {
@@ -517,6 +528,18 @@ abstract class LayananSesiHeadlessMuse : Service() {
                     if (adaKuota) {
                         kuotaTersimpanDiSesiIni = true
                     }
+                }
+            }
+        }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_RUNNING_LOW) {
+            runCatching {
+                webViewHeadless?.clearCache(false)
+                if (jobChatKantor?.isActive != true) {
+                    webViewHeadless?.freeMemory()
                 }
             }
         }

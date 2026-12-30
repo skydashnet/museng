@@ -566,6 +566,39 @@ private fun KartuResourceVmMuse(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                                if (res != null) {
+                                    val vidInfo = if (res.limitVideoAktif) {
+                                        "Limit video"
+                                    } else {
+                                        "Siap video"
+                                    }
+                                    val intInfo = when (res.interestsIklanAktif) {
+                                        true -> " • Interests: ON (cek privasi)"
+                                        false -> " • Interests: OFF"
+                                        null -> ""
+                                    }
+                                    val konInfo = if (res.daftarKonektorTerdeteksi.isNotEmpty()) {
+                                        " • ${res.daftarKonektorTerdeteksi.size} konektor"
+                                    } else {
+                                        ""
+                                    }
+                                    val taskInfo = if (res.jumlahTugasTerjadwal > 0) {
+                                        " • ${res.jumlahTugasTerjadwal} tugas"
+                                    } else {
+                                        ""
+                                    }
+                                    Text(
+                                        text = "$vidInfo$konInfo$taskInfo$intInfo",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (res.limitVideoAktif || res.interestsIklanAktif == true) {
+                                            token.merahTeks
+                                        } else {
+                                            token.teksSekunder
+                                        },
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                             Spacer(modifier = Modifier.width(8.dp))
                             Surface(

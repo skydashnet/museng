@@ -5,10 +5,13 @@ use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::Duration;
 
+use gtk::gdk;
 use gtk::glib;
+use gtk::pango;
 use gtk::prelude::*;
 
 use crate::data::jaringan;
+use crate::inti::fitur_muse::apakah_akun_siap_video;
 use crate::inti::format_kuota::ringkasan_token_ekstra;
 use crate::inti::model::{AkunMuse, InfoResourceMuse, ModeAutoApprove, StatusSesiAktif};
 use crate::tema::{apakah_tema_gelap, token_canvas};
@@ -22,12 +25,13 @@ use crate::ui::komponen::{
 enum FilterAkun {
     Semua,
     Aktif,
+    SiapVideo,
     Baru,
 }
 
 impl FilterAkun {
-    fn semua() -> [FilterAkun; 3] {
-        [Self::Semua, Self::Aktif, Self::Baru]
+    fn semua() -> [FilterAkun; 4] {
+        [Self::Semua, Self::Aktif, Self::SiapVideo, Self::Baru]
     }
 }
 
@@ -42,7 +46,7 @@ pub struct HalamanBeranda {
     wadah_segmen: gtk::Box,
     kotak_fokus: gtk::Box,
     wadah_header_grid: gtk::Box,
-    grid_kartu: gtk::Grid,
+    grid_kartu: gtk::FlowBox,
 }
 
 impl HalamanBeranda {
@@ -55,14 +59,14 @@ impl HalamanBeranda {
             .build();
 
         let pembungkus_tengah = gtk::Box::new(gtk::Orientation::Vertical, 18);
-        pembungkus_tengah.set_halign(gtk::Align::Center);
-        pembungkus_tengah.set_size_request(860, -1);
+        pembungkus_tengah.set_halign(gtk::Align::Fill);
+        pembungkus_tengah.set_hexpand(true);
+        pembungkus_tengah.set_size_request(320, -1);
         pembungkus_tengah.set_margin_top(18);
-        pembungkus_tengah.set_margin_bottom(108);
-        pembungkus_tengah.set_margin_start(20);
-        pembungkus_tengah.set_margin_end(20);
+        pembungkus_tengah.set_margin_bottom(132);
+        pembungkus_tengah.set_margin_start(24);
+        pembungkus_tengah.set_margin_end(24);
 
-        // Header Gaya Manga Editorial (`HeaderBerandaIos`)
         let header = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         let kol_kiri = gtk::Box::new(gtk::Orientation::Vertical, 4);
         kol_kiri.set_hexpand(true);
@@ -79,6 +83,9 @@ impl HalamanBeranda {
 
         let tombol_kanan = gtk::Box::new(gtk::Orientation::Horizontal, 10);
         tombol_kanan.set_valign(gtk::Align::Center);
+        let btn_video_ready = gtk::Button::with_label("Siap Video ↗");
+        btn_video_ready.add_css_class("btn-sekunder");
+        btn_video_ready.set_valign(gtk::Align::Center);
         let btn_refresh = buat_tombol_segidelapan(
             konteks,
             "↻",
@@ -95,6 +102,7 @@ impl HalamanBeranda {
             true,
             "Tambah akun baru",
         );
+        tombol_kanan.append(&btn_video_ready);
         tombol_kanan.append(&btn_refresh);
         tombol_kanan.append(&btn_tambah);
 
@@ -102,23 +110,24 @@ impl HalamanBeranda {
         header.append(&tombol_kanan);
         pembungkus_tengah.append(&header);
 
-        // Kontrol Segmen Filter (`KontrolSegmenIos`)
         let wadah_segmen = gtk::Box::new(gtk::Orientation::Vertical, 0);
         pembungkus_tengah.append(&wadah_segmen);
 
-        // Focus Card Deck
         let kotak_fokus = gtk::Box::new(gtk::Orientation::Vertical, 12);
         pembungkus_tengah.append(&kotak_fokus);
 
-        // Header Seksi Semua Kartu + Grid 2 Kolom
         let wadah_header_grid = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         pembungkus_tengah.append(&wadah_header_grid);
 
-        let grid_kartu = gtk::Grid::builder()
-            .column_spacing(14)
-            .row_spacing(14)
-            .column_homogeneous(true)
+        let grid_kartu = gtk::FlowBox::builder()
+            .column_spacing(16)
+            .row_spacing(16)
+            .homogeneous(true)
+            .min_children_per_line(1)
+            .max_children_per_line(2)
+            .selection_mode(gtk::SelectionMode::None)
             .build();
+        grid_kartu.set_hexpand(true);
         pembungkus_tengah.append(&grid_kartu);
 
         scroll.set_child(Some(&pembungkus_tengah));
@@ -141,6 +150,16 @@ impl HalamanBeranda {
         {
             let ctx = konteks.clone();
             btn_tambah.connect_clicked(move |_| ctx.buka_dialog_akun(None));
+        }
+        {
+            let ctx = konteks.clone();
+            btn_video_ready.connect_clicked(move |_| match ctx.pengelola_sesi.buka_akun_siap_video() {
+                Ok(ak) => {
+                    ctx.tampilkan_toast(&format!("Membuka akun siap video: {}", ak.alias));
+                    ctx.segarkan_semua();
+                }
+                Err(err) => ctx.tampilkan_toast(&err),
+            });
         }
         {
             let hal = halaman.clone();
@@ -243,16 +262,20 @@ impl HalamanBeranda {
             .iter()
             .filter(|a| sesi_aktif.contains_key(&a.id))
             .count();
+        let total_siap_video = semua_akun
+            .iter()
+            .filter(|a| apakah_akun_siap_video(semua_res.get(&a.id)))
+            .count();
         let total_baru = semua_akun
             .iter()
             .filter(|a| a.terakhir_dibuka_millis == 0)
             .count();
 
-        // Segmen Filter
         bersihkan_kotak(&self.wadah_segmen);
         let label_filter = vec![
             format!("Semua ({total_semua})"),
             format!("Aktif ({total_aktif})"),
+            format!("Siap Video ({total_siap_video})"),
             format!("Baru ({total_baru})"),
         ];
         let filter_aktif = *self.filter_sekarang.borrow();
@@ -280,95 +303,31 @@ impl HalamanBeranda {
             .filter(|a| match filter_aktif {
                 FilterAkun::Semua => true,
                 FilterAkun::Aktif => sesi_aktif.contains_key(&a.id),
+                FilterAkun::SiapVideo => apakah_akun_siap_video(semua_res.get(&a.id)),
                 FilterAkun::Baru => a.terakhir_dibuka_millis == 0,
             })
             .cloned()
             .collect();
 
-        self.bangun_focus_deck(&terfilter, &semua_res, &sesi_aktif);
-        self.bangun_grid_kartu(&semua_akun, &terfilter, &semua_res, &sesi_aktif);
+        let stack_fokus = self.bangun_focus_deck(&terfilter, &semua_res, &sesi_aktif);
+        self.bangun_grid_kartu(&terfilter, &semua_res, &sesi_aktif, stack_fokus);
     }
 
-    fn bangun_focus_deck(
+    fn buat_widget_kartu_fokus(
         self: &Rc<Self>,
-        daftar: &[AkunMuse],
-        peta_res: &HashMap<String, InfoResourceMuse>,
-        peta_sesi: &HashMap<String, StatusSesiAktif>,
-    ) {
-        bersihkan_kotak(&self.kotak_fokus);
-        if daftar.is_empty() {
-            let isi_kosong = gtk::Box::new(gtk::Orientation::Vertical, 10);
-            isi_kosong.set_margin_top(16);
-            isi_kosong.set_margin_bottom(16);
-            isi_kosong.set_margin_start(16);
-            isi_kosong.set_margin_end(16);
-            isi_kosong.append(&buat_label("Belum ada akun di brankas", &["subjudul-bagian"]));
-            isi_kosong.append(&buat_label(
-                "Tambahkan akun Muse pertama atau impor cadangan .musebak di Pengaturan untuk mulai.",
-                &["teks-sekunder"],
-            ));
-            let btn = gtk::Button::with_label("TAMBAH AKUN SEKARANG");
-            btn.add_css_class("btn-utama");
-            btn.set_halign(gtk::Align::Start);
-            let ctx = self.konteks.clone();
-            btn.connect_clicked(move |_| ctx.buka_dialog_akun(None));
-            isi_kosong.append(&btn);
-            self.kotak_fokus
-                .append(&bungkus_panel_koma(&self.konteks, &isi_kosong, OpsiPanelKoma::default()));
-            return;
-        }
-
-        let mut idx = *self.indeks_fokus.borrow();
-        if idx >= daftar.len() {
-            idx = 0;
-            *self.indeks_fokus.borrow_mut() = 0;
-        }
-        let akun = &daftar[idx];
-        let res = peta_res.get(&akun.id);
-        let sesi = peta_sesi.get(&akun.id);
+        akun: &AkunMuse,
+        res: Option<&InfoResourceMuse>,
+        sesi: Option<&StatusSesiAktif>,
+    ) -> gtk::Overlay {
         let gelap = apakah_tema_gelap(self.konteks.brankas.muat_pengaturan().mode_tema);
-
-        // Efek Tumpukan Kartu Mengintip (Apple Wallet / Manga Deck Stack)
-        let stack_ov = gtk::Overlay::new();
-        if daftar.len() > 1 {
-            let back_cards = gtk::DrawingArea::new();
-            back_cards.set_can_target(false);
-            let c_bg_2 = daftar.get((idx + 1) % daftar.len()).map(|a| a.warna_penanda.rgb());
-            let c_bg_3 = if daftar.len() > 2 {
-                daftar.get((idx + 2) % daftar.len()).map(|a| a.warna_penanda.rgb())
-            } else {
-                None
-            };
-            back_cards.set_draw_func(move |_a, cr, lw, _lh| {
-                let w = lw as f64;
-                if let Some((r3, g3, b3)) = c_bg_3 {
-                    cr.set_source_rgb(r3 * 0.7, g3 * 0.7, b3 * 0.7);
-                    cr.rectangle(26.0, 0.0, (w - 52.0).max(20.0), 14.0);
-                    let _ = cr.fill();
-                }
-                if let Some((r2, g2, b2)) = c_bg_2 {
-                    cr.set_source_rgb(r2 * 0.85, g2 * 0.85, b2 * 0.85);
-                    cr.rectangle(14.0, 8.0, (w - 28.0).max(20.0), 14.0);
-                    let _ = cr.fill();
-                }
-            });
-            stack_ov.set_child(Some(&back_cards));
-        }
-
-        // Isi Kartu Fokus Utama
-        let badan_utama = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        badan_utama.set_size_request(-1, 214);
-        badan_utama.set_margin_top(if daftar.len() > 1 { 16 } else { 0 });
-
         let ov_kartu_isi = gtk::Overlay::new();
         ov_kartu_isi.set_vexpand(true);
         ov_kartu_isi.set_hexpand(true);
 
-        // Stempel Kanji "ドン!!" besar miring di kanan atas
         let lbl_sfx = gtk::Label::new(Some("ドン!!"));
         lbl_sfx.set_halign(gtk::Align::End);
         lbl_sfx.set_valign(gtk::Align::Start);
-        lbl_sfx.set_margin_top(38);
+        lbl_sfx.set_margin_top(40);
         lbl_sfx.set_margin_end(26);
         let prov_sfx = gtk::CssProvider::new();
         prov_sfx.load_from_string(
@@ -382,7 +341,6 @@ impl HalamanBeranda {
         let kolom_dalam = gtk::Box::new(gtk::Orientation::Vertical, 0);
         kolom_dalam.set_vexpand(true);
 
-        // Baris Atas: Avatar + Nama + Email + Menu •••
         let baris_atas = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         baris_atas.set_margin_top(18);
         baris_atas.set_margin_start(18);
@@ -396,6 +354,8 @@ impl HalamanBeranda {
 
         let lbl_nama = gtk::Label::new(Some(&akun.alias));
         lbl_nama.set_halign(gtk::Align::Start);
+        lbl_nama.set_ellipsize(pango::EllipsizeMode::End);
+        lbl_nama.set_single_line_mode(true);
         let prov_putih = gtk::CssProvider::new();
         prov_putih.load_from_string("label { color: #FFFFFF; font-size: 19px; font-weight: 900; }");
         #[allow(deprecated)]
@@ -418,6 +378,8 @@ impl HalamanBeranda {
         );
         let lbl_sub = gtk::Label::new(Some(&sub_email));
         lbl_sub.set_halign(gtk::Align::Start);
+        lbl_sub.set_ellipsize(pango::EllipsizeMode::End);
+        lbl_sub.set_single_line_mode(true);
         let prov_sub = gtk::CssProvider::new();
         prov_sub.load_from_string("label { color: rgba(255,255,255,0.90); font-size: 13px; }");
         #[allow(deprecated)]
@@ -428,7 +390,6 @@ impl HalamanBeranda {
         kol_id.append(&lbl_nama);
         kol_id.append(&lbl_sub);
 
-        // Menu Titik Tiga Popover (Edit / Tidurkan / Hapus)
         let btn_menu = gtk::MenuButton::new();
         btn_menu.set_has_frame(false);
         btn_menu.add_css_class("btn-transparan");
@@ -498,27 +459,22 @@ impl HalamanBeranda {
         spacer_kartu.set_vexpand(true);
         kolom_dalam.append(&spacer_kartu);
 
-        // Bar Bawah Kontras Tinggi (`latarCaption` #0B0B0E / #F5EFE2)
+        // Bar Bawah Kontras Tinggi (background dirender terklip rapi di `bungkus_panel_koma` `caption_bar_tinggi: 68.0`)
         let baris_caption = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-        let prov_caption = gtk::CssProvider::new();
-        let (cap_bg, cap_fg) = if gelap {
-            ("#F5EFE2", "#0B0B0E")
-        } else {
-            ("#0B0B0E", "#F5EFE2")
-        };
-        prov_caption.load_from_string(&format!(
-            "box {{ background-color: {cap_bg}; border-top: 2px solid {cap_bg}; padding: 12px 18px 14px 18px; }}"
-        ));
-        #[allow(deprecated)]
-        baris_caption
-            .style_context()
-            .add_provider(&prov_caption, gtk::STYLE_PROVIDER_PRIORITY_USER);
+        baris_caption.set_size_request(-1, 68);
+        baris_caption.set_margin_start(18);
+        baris_caption.set_margin_end(18);
+        baris_caption.set_valign(gtk::Align::Center);
 
+        let cap_fg = if gelap { "#0B0B0E" } else { "#F5EFE2" };
         let (info_atas, info_bawah) = format_info_focus_card(akun, res, sesi);
         let kol_cap = gtk::Box::new(gtk::Orientation::Vertical, 2);
         kol_cap.set_hexpand(true);
+        kol_cap.set_valign(gtk::Align::Center);
         let lbl_c1 = gtk::Label::new(Some(&info_atas.to_uppercase()));
         lbl_c1.set_halign(gtk::Align::Start);
+        lbl_c1.set_ellipsize(pango::EllipsizeMode::End);
+        lbl_c1.set_single_line_mode(true);
         let prov_c1 = gtk::CssProvider::new();
         prov_c1.load_from_string(&format!(
             "label {{ color: {cap_fg}; font-size: 14.5px; font-weight: 900; }}"
@@ -530,6 +486,8 @@ impl HalamanBeranda {
 
         let lbl_c2 = gtk::Label::new(Some(&info_bawah));
         lbl_c2.set_halign(gtk::Align::Start);
+        lbl_c2.set_ellipsize(pango::EllipsizeMode::End);
+        lbl_c2.set_single_line_mode(true);
         let prov_c2 = gtk::CssProvider::new();
         prov_c2.load_from_string(&format!(
             "label {{ color: {cap_fg}; opacity: 0.82; font-size: 12.5px; font-weight: 600; }}"
@@ -550,6 +508,7 @@ impl HalamanBeranda {
             true,
             &format!("Buka Muse untuk {}", akun.alias),
         );
+        btn_buka_fokus.set_valign(gtk::Align::Center);
         {
             let ctx = self.konteks.clone();
             let id_a = akun.id.clone();
@@ -568,7 +527,7 @@ impl HalamanBeranda {
         ov_kartu_isi.set_child(Some(&kolom_dalam));
         ov_kartu_isi.add_overlay(&lbl_sfx);
 
-        let panel_fokus = bungkus_panel_koma(
+        let panel = bungkus_panel_koma(
             &self.konteks,
             &ov_kartu_isi,
             OpsiPanelKoma {
@@ -582,17 +541,96 @@ impl HalamanBeranda {
                 speedlines_alpha: 0.16,
                 halftone_pojok: true,
                 halftone_alpha: 0.16,
+                caption_bar_tinggi: 68.0,
                 ..Default::default()
             },
         );
-        panel_fokus.set_vexpand(true);
-        panel_fokus.set_hexpand(true);
-        badan_utama.append(&panel_fokus);
+        panel.set_vexpand(true);
+        panel.set_hexpand(true);
+        panel
+    }
+
+    fn bangun_focus_deck(
+        self: &Rc<Self>,
+        daftar: &[AkunMuse],
+        peta_res: &HashMap<String, InfoResourceMuse>,
+        peta_sesi: &HashMap<String, StatusSesiAktif>,
+    ) -> Option<(gtk::Stack, gtk::DrawingArea, gtk::Label, gtk::Button, gtk::Button)> {
+        bersihkan_kotak(&self.kotak_fokus);
+        if daftar.is_empty() {
+            let isi_kosong = gtk::Box::new(gtk::Orientation::Vertical, 10);
+            isi_kosong.set_margin_top(16);
+            isi_kosong.set_margin_bottom(16);
+            isi_kosong.set_margin_start(16);
+            isi_kosong.set_margin_end(16);
+            isi_kosong.append(&buat_label("Belum ada akun di brankas", &["subjudul-bagian"]));
+            isi_kosong.append(&buat_label(
+                "Tambahkan akun Muse pertama atau impor cadangan .musebak di Pengaturan untuk mulai.",
+                &["teks-sekunder"],
+            ));
+            let btn = gtk::Button::with_label("TAMBAH AKUN SEKARANG");
+            btn.add_css_class("btn-utama");
+            btn.set_halign(gtk::Align::Start);
+            let ctx = self.konteks.clone();
+            btn.connect_clicked(move |_| ctx.buka_dialog_akun(None));
+            isi_kosong.append(&btn);
+            self.kotak_fokus
+                .append(&bungkus_panel_koma(&self.konteks, &isi_kosong, OpsiPanelKoma::default()));
+            return None;
+        }
+
+        let mut idx = *self.indeks_fokus.borrow();
+        if idx >= daftar.len() {
+            idx = 0;
+            *self.indeks_fokus.borrow_mut() = 0;
+        }
+
+        let stack_ov = gtk::Overlay::new();
         if daftar.len() > 1 {
-            stack_ov.add_overlay(&badan_utama);
-            stack_ov.set_measure_overlay(&badan_utama, true);
+            let back_cards = gtk::DrawingArea::new();
+            back_cards.set_can_target(false);
+            let idx_ref_bg = self.indeks_fokus.clone();
+            let warna_list: Vec<(f64, f64, f64)> =
+                daftar.iter().map(|a| a.warna_penanda.rgb()).collect();
+            back_cards.set_draw_func(move |_a, cr, lw, _lh| {
+                let w = lw as f64;
+                let cur = *idx_ref_bg.borrow();
+                let len = warna_list.len();
+                if len > 2 {
+                    let (r3, g3, b3) = warna_list[(cur + 2) % len];
+                    cr.set_source_rgb(r3 * 0.7, g3 * 0.7, b3 * 0.7);
+                    cr.rectangle(26.0, 0.0, (w - 52.0).max(20.0), 14.0);
+                    let _ = cr.fill();
+                }
+                if len > 1 {
+                    let (r2, g2, b2) = warna_list[(cur + 1) % len];
+                    cr.set_source_rgb(r2 * 0.85, g2 * 0.85, b2 * 0.85);
+                    cr.rectangle(14.0, 8.0, (w - 28.0).max(20.0), 14.0);
+                    let _ = cr.fill();
+                }
+            });
+            stack_ov.set_child(Some(&back_cards));
+        }
+
+        let stack_fokus = gtk::Stack::new();
+        stack_fokus.set_transition_type(gtk::StackTransitionType::SlideLeftRight);
+        stack_fokus.set_transition_duration(260);
+        stack_fokus.set_hexpand(true);
+        stack_fokus.set_vexpand(true);
+        stack_fokus.set_size_request(-1, 224);
+        stack_fokus.set_margin_top(if daftar.len() > 1 { 16 } else { 0 });
+
+        for (i, ak) in daftar.iter().enumerate() {
+            let page = self.buat_widget_kartu_fokus(ak, peta_res.get(&ak.id), peta_sesi.get(&ak.id));
+            stack_fokus.add_named(&page, Some(&format!("fokus_{i}")));
+        }
+        stack_fokus.set_visible_child_name(&format!("fokus_{idx}"));
+
+        if daftar.len() > 1 {
+            stack_ov.add_overlay(&stack_fokus);
+            stack_ov.set_measure_overlay(&stack_fokus, true);
         } else {
-            stack_ov.set_child(Some(&badan_utama));
+            stack_ov.set_child(Some(&stack_fokus));
         }
         self.kotak_fokus.append(&stack_ov);
 
@@ -600,13 +638,14 @@ impl HalamanBeranda {
         let baris_ind = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         let area_dots = gtk::DrawingArea::new();
         let maks_dots = daftar.len().min(8);
-        let aktif_mod = idx % maks_dots;
         area_dots.set_content_width((maks_dots as i32) * 14 + 28);
         area_dots.set_content_height(14);
         area_dots.set_hexpand(true);
         let ctx_d = self.konteks.clone();
+        let idx_ref_dots = self.indeks_fokus.clone();
         area_dots.set_draw_func(move |_a, cr, _w, h| {
             let tok = token_canvas(apakah_tema_gelap(ctx_d.brankas.muat_pengaturan().mode_tema));
+            let aktif_mod = (*idx_ref_dots.borrow()) % maks_dots;
             let mut x = 2.0;
             let cy = (h as f64 - 6.0) / 2.0;
             for i in 0..maks_dots {
@@ -644,27 +683,47 @@ impl HalamanBeranda {
             "Kartu berikutnya",
         );
 
+        let len = daftar.len();
         {
             let hal = self.clone();
+            let sf = stack_fokus.clone();
+            let ad = area_dots.clone();
+            let la = lbl_angka.clone();
+            let bp = btn_prev.clone();
+            let bn = btn_next.clone();
             btn_prev.connect_clicked(move |_| {
-                let mut i = hal.indeks_fokus.borrow_mut();
-                if *i > 0 {
-                    *i -= 1;
+                let cur = *hal.indeks_fokus.borrow();
+                if cur > 0 {
+                    let target = cur - 1;
+                    *hal.indeks_fokus.borrow_mut() = target;
+                    sf.set_transition_type(gtk::StackTransitionType::SlideRight);
+                    sf.set_visible_child_name(&format!("fokus_{target}"));
+                    ad.queue_draw();
+                    la.set_text(&format!("{} / {len}", target + 1));
+                    bp.set_sensitive(len > 1 && target > 0);
+                    bn.set_sensitive(len > 1 && target + 1 < len);
                 }
-                drop(i);
-                hal.segarkan();
             });
         }
         {
             let hal = self.clone();
-            let len = daftar.len();
+            let sf = stack_fokus.clone();
+            let ad = area_dots.clone();
+            let la = lbl_angka.clone();
+            let bp = btn_prev.clone();
+            let bn = btn_next.clone();
             btn_next.connect_clicked(move |_| {
-                let mut i = hal.indeks_fokus.borrow_mut();
-                if *i + 1 < len {
-                    *i += 1;
+                let cur = *hal.indeks_fokus.borrow();
+                if cur + 1 < len {
+                    let target = cur + 1;
+                    *hal.indeks_fokus.borrow_mut() = target;
+                    sf.set_transition_type(gtk::StackTransitionType::SlideLeft);
+                    sf.set_visible_child_name(&format!("fokus_{target}"));
+                    ad.queue_draw();
+                    la.set_text(&format!("{} / {len}", target + 1));
+                    bp.set_sensitive(len > 1 && target > 0);
+                    bn.set_sensitive(len > 1 && target + 1 < len);
                 }
-                drop(i);
-                hal.segarkan();
             });
         }
 
@@ -673,14 +732,16 @@ impl HalamanBeranda {
         baris_ind.append(&btn_prev);
         baris_ind.append(&btn_next);
         self.kotak_fokus.append(&baris_ind);
+
+        Some((stack_fokus, area_dots, lbl_angka, btn_prev, btn_next))
     }
 
     fn bangun_grid_kartu(
         self: &Rc<Self>,
-        semua_akun: &[AkunMuse],
         daftar: &[AkunMuse],
         peta_res: &HashMap<String, InfoResourceMuse>,
         peta_sesi: &HashMap<String, StatusSesiAktif>,
+        kontrol_fokus: Option<(gtk::Stack, gtk::DrawingArea, gtk::Label, gtk::Button, gtk::Button)>,
     ) {
         bersihkan_kotak(&self.wadah_header_grid);
         while let Some(anak) = self.grid_kartu.first_child() {
@@ -701,7 +762,7 @@ impl HalamanBeranda {
         let badge_kanan = buat_lencana_miring(
             &self.konteks,
             if daftar.len() > 1 {
-                "PILIH & ATUR URUTAN!"
+                "TAHAN & GESER!"
             } else {
                 "KETUK KARTU"
             },
@@ -726,23 +787,12 @@ impl HalamanBeranda {
             isi.set_margin_start(14);
             isi.set_margin_end(14);
 
-            // Baris Atas: Avatar + Aksi Geser + Tombol Octagon Buka `↗`
-            let atas = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+            // Baris Atas Persis Android: Avatar + Tombol Octagon `↗`
+            let atas = gtk::Box::new(gtk::Orientation::Horizontal, 8);
             let avatar = buat_widget_avatar_berstatus(akun, res, 48, aktif_ram, false);
 
             let sp_a = gtk::Box::new(gtk::Orientation::Horizontal, 0);
             sp_a.set_hexpand(true);
-
-            let pos_asli = semua_akun.iter().position(|a| a.id == akun.id);
-            let btn_naik = gtk::Button::with_label("↑");
-            btn_naik.add_css_class("btn-sekunder");
-            btn_naik.set_sensitive(pos_asli.is_some_and(|p| p > 0));
-            btn_naik.set_tooltip_text(Some("Geser kartu naik"));
-
-            let btn_turun = gtk::Button::with_label("↓");
-            btn_turun.add_css_class("btn-sekunder");
-            btn_turun.set_sensitive(pos_asli.is_some_and(|p| p + 1 < semua_akun.len()));
-            btn_turun.set_tooltip_text(Some("Geser kartu turun"));
 
             let btn_buka = buat_tombol_segidelapan(
                 &self.konteks,
@@ -759,20 +809,19 @@ impl HalamanBeranda {
 
             atas.append(&avatar);
             atas.append(&sp_a);
-            if semua_akun.len() > 1 {
-                atas.append(&btn_naik);
-                atas.append(&btn_turun);
-            }
             atas.append(&btn_buka);
             isi.append(&atas);
 
-            // Identitas Kartu (Klik area ini memfokuskan kartu)
+            // Identitas Kartu (Klik area ini memfokuskan kartu dengan animasi slide!)
             let btn_pilih = gtk::Button::new();
             btn_pilih.add_css_class("btn-transparan");
             let kol_nama = gtk::Box::new(gtk::Orientation::Vertical, 2);
             let lbl_alias = buat_label(&akun.alias, &["subjudul-bagian"]);
+            lbl_alias.set_ellipsize(pango::EllipsizeMode::End);
+            lbl_alias.set_single_line_mode(true);
             let status_sub = match res {
                 Some(r) if r.status_auth == "invalid" => "Perlu login ulang".to_string(),
+                Some(r) if r.limit_video_aktif => "Limit video 7 hari".to_string(),
                 _ if aktif_ram => format!("Aktif • {} MB", sesi.map(|s| s.ram_rss_mb as i32).unwrap_or(0)),
                 Some(r) if !r.tipe_vm.is_empty() || !r.status_vm.is_empty() => {
                     format!("{} • {}", r.tipe_vm, r.status_vm)
@@ -781,16 +830,23 @@ impl HalamanBeranda {
             };
             let lbl_sub = buat_label(
                 &status_sub,
-                &[if aktif_ram { "teks-hijau" } else { "teks-sekunder" }],
+                &[match res {
+                    Some(r) if r.status_auth == "invalid" || r.limit_video_aktif => "teks-merah",
+                    _ if aktif_ram => "teks-hijau",
+                    _ => "teks-sekunder",
+                }],
             );
+            lbl_sub.set_ellipsize(pango::EllipsizeMode::End);
+            lbl_sub.set_single_line_mode(true);
             kol_nama.append(&lbl_alias);
             kol_nama.append(&lbl_sub);
             btn_pilih.set_child(Some(&kol_nama));
             isi.append(&btn_pilih);
 
-            // Kotak Tracker Dalam (`kartu-tracker-dalam` Persis Android!)
+            // Kotak Tracker Dalam (`kartu-tracker-dalam`)
             let tracker_box = gtk::Box::new(gtk::Orientation::Vertical, 6);
             tracker_box.add_css_class("kartu-tracker-dalam");
+            tracker_box.set_vexpand(true);
 
             let label_plan = res
                 .map(|r| r.label_plan.as_str())
@@ -804,6 +860,8 @@ impl HalamanBeranda {
             let baris_p1 = gtk::Box::new(gtk::Orientation::Horizontal, 6);
             let l_plan = buat_label(label_plan, &["teks-sekunder"]);
             l_plan.set_hexpand(true);
+            l_plan.set_ellipsize(pango::EllipsizeMode::End);
+            l_plan.set_single_line_mode(true);
             let l_val = buat_label(
                 &teks_nilai,
                 &[match res {
@@ -829,7 +887,10 @@ impl HalamanBeranda {
 
             if let Some(r) = res {
                 if !r.info_reset.trim().is_empty() {
-                    tracker_box.append(&buat_label(&r.info_reset, &["teks-sekunder"]));
+                    let l_rst = buat_label(&r.info_reset, &["teks-sekunder"]);
+                    l_rst.set_ellipsize(pango::EllipsizeMode::End);
+                    l_rst.set_single_line_mode(true);
+                    tracker_box.append(&l_rst);
                 }
             }
 
@@ -856,6 +917,8 @@ impl HalamanBeranda {
                 &["teks-sekunder"],
             );
             l_ek.set_hexpand(true);
+            l_ek.set_ellipsize(pango::EllipsizeMode::End);
+            l_ek.set_single_line_mode(true);
             baris_e1.append(&l_ek);
             if let Some(ps) = persen_ekstra_sisa {
                 baris_e1.append(&buat_label(&format!("{ps}% sisa"), &["teks-biru"]));
@@ -885,10 +948,14 @@ impl HalamanBeranda {
             let baris_e2 = gtk::Box::new(gtk::Orientation::Horizontal, 6);
             let l_tot = buat_label(&format!("Total: {total_t}"), &["teks-sekunder"]);
             l_tot.set_hexpand(true);
+            l_tot.set_ellipsize(pango::EllipsizeMode::End);
+            l_tot.set_single_line_mode(true);
             let l_sis = buat_label(
                 &format!("Sisa: {sisa_t}"),
                 &[if sisa_t != "-" { "teks-biru" } else { "teks-sekunder" }],
             );
+            l_sis.set_ellipsize(pango::EllipsizeMode::End);
+            l_sis.set_single_line_mode(true);
             baris_e2.append(&l_tot);
             baris_e2.append(&l_sis);
             tracker_box.append(&baris_e2);
@@ -912,12 +979,60 @@ impl HalamanBeranda {
                     ..Default::default()
                 },
             );
+            panel_grid.set_hexpand(true);
+            panel_grid.set_valign(gtk::Align::Fill);
+
+            // Drag & Drop Tahan & Geser untuk mengatur urutan kartu tanpa tombol naik/turun!
+            if daftar.len() > 1 {
+                let drag_src = gtk::DragSource::new();
+                drag_src.set_actions(gdk::DragAction::MOVE);
+                let id_drag = akun.id.clone();
+                drag_src.connect_prepare(move |_, _, _| {
+                    Some(gdk::ContentProvider::for_value(&id_drag.to_value()))
+                });
+                let widget_drag = panel_grid.clone();
+                drag_src.connect_drag_begin(move |src, _| {
+                    let paintable = gtk::WidgetPaintable::new(Some(&widget_drag));
+                    src.set_icon(Some(&paintable), 40, 40);
+                });
+                panel_grid.add_controller(drag_src);
+
+                let drop_tgt = gtk::DropTarget::new(String::static_type(), gdk::DragAction::MOVE);
+                let ctx_drop = self.konteks.clone();
+                let id_target = akun.id.clone();
+                drop_tgt.connect_drop(move |_, val, _, _| {
+                    let Ok(id_sumber) = val.get::<String>() else {
+                        return false;
+                    };
+                    if id_sumber == id_target {
+                        return false;
+                    }
+                    pindahkan_urutan_akun(&ctx_drop, &id_sumber, &id_target);
+                    true
+                });
+                panel_grid.add_controller(drop_tgt);
+            }
 
             {
                 let hal = self.clone();
+                let kf = kontrol_fokus.clone();
+                let len = daftar.len();
                 btn_pilih.connect_clicked(move |_| {
+                    let cur = *hal.indeks_fokus.borrow();
                     *hal.indeks_fokus.borrow_mut() = i;
-                    hal.segarkan();
+                    if let Some((ref sf, ref ad, ref la, ref bp, ref bn)) = kf {
+                        sf.set_transition_type(if i >= cur {
+                            gtk::StackTransitionType::SlideLeft
+                        } else {
+                            gtk::StackTransitionType::SlideRight
+                        });
+                        sf.set_visible_child_name(&format!("fokus_{i}"));
+                        ad.queue_draw();
+                        la.set_text(&format!("{} / {len}", i + 1));
+                        bp.set_sensitive(len > 1 && i > 0);
+                        bn.set_sensitive(len > 1 && i + 1 < len);
+                    }
+                    hal.konteks.segarkan_semua();
                 });
             }
             {
@@ -930,20 +1045,11 @@ impl HalamanBeranda {
                     ctx.segarkan_semua();
                 });
             }
-            {
-                let ctx = self.konteks.clone();
-                let id_a = akun.id.clone();
-                btn_naik.connect_clicked(move |_| geser_urutan_akun(&ctx, &id_a, -1));
-            }
-            {
-                let ctx = self.konteks.clone();
-                let id_a = akun.id.clone();
-                btn_turun.connect_clicked(move |_| geser_urutan_akun(&ctx, &id_a, 1));
-            }
 
-            let col = (i % 2) as i32;
-            let row = (i / 2) as i32;
-            self.grid_kartu.attach(&panel_grid, col, row, 1, 1);
+            let item_fb = gtk::FlowBoxChild::new();
+            item_fb.set_focusable(false);
+            item_fb.set_child(Some(&panel_grid));
+            self.grid_kartu.insert(&item_fb, -1);
         }
     }
 }
@@ -1002,20 +1108,21 @@ fn format_info_focus_card(
     (atas, bawah)
 }
 
-fn geser_urutan_akun(konteks: &Rc<KonteksApp>, id_akun: &str, delta: isize) {
+fn pindahkan_urutan_akun(konteks: &Rc<KonteksApp>, id_sumber: &str, id_target: &str) {
     let mut daftar = konteks.brankas.muat_semua_akun();
-    let Some(idx) = daftar.iter().position(|a| a.id == id_akun) else {
+    let Some(idx_asal) = daftar.iter().position(|a| a.id == id_sumber) else {
         return;
     };
-    let target = idx as isize + delta;
-    if target < 0 || (target as usize) >= daftar.len() {
+    let Some(idx_tujuan) = daftar.iter().position(|a| a.id == id_target) else {
         return;
-    }
-    daftar.swap(idx, target as usize);
+    };
+    let item = daftar.remove(idx_asal);
+    daftar.insert(idx_tujuan, item);
     if let Err(err) = konteks.brankas.simpan_semua_akun(&daftar) {
         konteks.tampilkan_toast(&format!("Gagal menyimpan urutan: {err}"));
         return;
     }
+    konteks.tampilkan_toast("Urutan kartu diperbarui");
     konteks.segarkan_semua();
 }
 

@@ -215,6 +215,7 @@ private fun KontenBeranda(
         val labelFilter = listOf(
             "Semua (${state.semuaAkun.size})",
             "Aktif (${state.jumlahAktif})",
+            "Video (${state.jumlahSiapVideo})",
             "Baru (${state.jumlahBaru})",
         )
         KontrolSegmenIos(

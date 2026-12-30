@@ -1046,6 +1046,16 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_RUNNING_LOW) {
+            runCatching {
+                webViewUtama?.clearCache(false)
+                webViewPopup?.clearCache(false)
+            }
+        }
+    }
+
     private fun buatWebViewTerisolasi(
         konteks: android.content.Context,
         akun: AkunMuse,
@@ -1067,6 +1077,8 @@ abstract class AktivitasPerambanMuse : ComponentActivity() {
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
+                @Suppress("DEPRECATION")
+                saveFormData = false
                 @Suppress("DEPRECATION")
                 databaseEnabled = true
                 @Suppress("DEPRECATION")

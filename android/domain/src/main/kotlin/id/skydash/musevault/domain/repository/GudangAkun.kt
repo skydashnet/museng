@@ -6,7 +6,9 @@ import id.skydash.musevault.domain.model.AktivitasHarian
 import id.skydash.musevault.domain.model.CatatanAutoApprove
 import id.skydash.musevault.domain.model.HasilUjiProxy
 import id.skydash.musevault.domain.model.InfoResourceMuse
+import id.skydash.musevault.domain.model.KonfigurasiGlimmerLokal
 import id.skydash.musevault.domain.model.KonfigurasiProxy
+import id.skydash.musevault.domain.model.KonfigurasiWebDav
 import id.skydash.musevault.domain.model.ModeTema
 import id.skydash.musevault.domain.model.PengaturanAplikasi
 import id.skydash.musevault.domain.model.StatusSesiAktif
@@ -28,6 +30,12 @@ interface PengelolaPengaturan {
     fun amatiPengaturan(): Flow<PengaturanAplikasi>
     suspend fun ubahModeTema(modeTema: ModeTema): Hasil<Unit>
     suspend fun ubahNamaPemberiMisi(nama: String): Hasil<Unit>
+    suspend fun simpanPengaturanLanjutan(
+        autoHandoffKuota: Boolean,
+        webdav: KonfigurasiWebDav,
+        glimmerLokal: KonfigurasiGlimmerLokal,
+        urlRelayLinux: String,
+    ): Hasil<Unit>
     suspend fun aturPinBaru(pin: String): Hasil<Unit>
     suspend fun verifikasiPin(pin: String): Hasil<Boolean>
     suspend fun hapusPin(): Hasil<Unit>

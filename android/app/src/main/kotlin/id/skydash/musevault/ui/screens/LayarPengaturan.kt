@@ -29,8 +29,11 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import id.skydash.musevault.domain.model.KonfigurasiGlimmerLokal
+import id.skydash.musevault.domain.model.KonfigurasiWebDav
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -100,6 +103,23 @@ fun LayarPengaturan(
                     saatTampilkanPesan("Gagal menulis file cookie JSON.")
                 }
                 teksCookieJsonEkspor = null
+            }
+        }
+    }
+
+    val peluncurBuatCsv = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/csv"),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                runCatching {
+                    val csv = viewModel.buatCsvTren14Hari()
+                    konteks.contentResolver.openOutputStream(uri)?.use { it.write(csv.toByteArray(Charsets.UTF_8)) }
+                }.onSuccess {
+                    saatTampilkanPesan("CSV tren kuota 14 hari tersimpan.")
+                }.onFailure {
+                    saatTampilkanPesan("Gagal menyimpan CSV tren.")
+                }
             }
         }
     }
@@ -348,6 +368,192 @@ fun LayarPengaturan(
                         ikon = Icons.Rounded.Bedtime,
                         aktif = state.jumlahSesiAktif > 0,
                         saatKlik = viewModel::tidurkanSemuaSesi,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                KartuPermukaan(jarakDalam = PaddingValues(16.dp)) {
+                    var autoHandoff by remember(state.pengaturan.autoHandoffKuota) {
+                        mutableStateOf(state.pengaturan.autoHandoffKuota)
+                    }
+                    var wdUrl by remember(state.pengaturan.webdav.urlEndpoint) {
+                        mutableStateOf(state.pengaturan.webdav.urlEndpoint)
+                    }
+                    var wdUser by remember(state.pengaturan.webdav.namaPengguna) {
+                        mutableStateOf(state.pengaturan.webdav.namaPengguna)
+                    }
+                    var wdPass by remember(state.pengaturan.webdav.kataSandi) {
+                        mutableStateOf(state.pengaturan.webdav.kataSandi)
+                    }
+                    var wdSandiBak by remember { mutableStateOf("") }
+                    var glimmerAktif by remember(state.pengaturan.glimmerLokal.aktif) {
+                        mutableStateOf(state.pengaturan.glimmerLokal.aktif)
+                    }
+                    var glimmerKantor by remember(state.pengaturan.glimmerLokal.gunakanDiKantor) {
+                        mutableStateOf(state.pengaturan.glimmerLokal.gunakanDiKantor)
+                    }
+                    var glimmerUrl by remember(state.pengaturan.glimmerLokal.urlBase) {
+                        mutableStateOf(state.pengaturan.glimmerLokal.urlBase)
+                    }
+                    var glimmerModel by remember(state.pengaturan.glimmerLokal.namaModel) {
+                        mutableStateOf(state.pengaturan.glimmerLokal.namaModel)
+                    }
+                    var relayUrl by remember(state.pengaturan.urlRelayLinux) {
+                        mutableStateOf(state.pengaturan.urlRelayLinux)
+                    }
+
+                    Text(
+                        text = "Otomasi, WebDAV & Ekosistem 2026",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = token.teksUtama,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Estafet kuota otomatis di Kantor",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = token.teksUtama,
+                        )
+                        Switch(checked = autoHandoff, onCheckedChange = { autoHandoff = it })
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = wdUrl,
+                        onValueChange = { wdUrl = it },
+                        singleLine = true,
+                        label = { Text("URL WebDAV (.musebak)") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = wdUser,
+                        onValueChange = { wdUser = it },
+                        singleLine = true,
+                        label = { Text("Username WebDAV (opsional)") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = wdPass,
+                        onValueChange = { wdPass = it },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        label = { Text("Password WebDAV") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = wdSandiBak,
+                        onValueChange = { wdSandiBak = it },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        label = { Text("Kata sandi .musebak (min 4 karakter)") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TombolUtamaMuse(
+                            teks = "Unggah",
+                            saatKlik = {
+                                viewModel.unggahWebDav(
+                                    KonfigurasiWebDav(wdUrl.isNotBlank(), wdUrl, wdUser, wdPass),
+                                    wdSandiBak,
+                                )
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        TombolSekunderMuse(
+                            teks = "Gabung",
+                            saatKlik = {
+                                viewModel.unduhGabungWebDav(
+                                    KonfigurasiWebDav(wdUrl.isNotBlank(), wdUrl, wdUser, wdPass),
+                                    wdSandiBak,
+                                )
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Muse Glimmer 1.5 lokal", style = MaterialTheme.typography.bodyMedium, color = token.teksUtama)
+                        Switch(checked = glimmerAktif, onCheckedChange = { glimmerAktif = it })
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Fallback di Kantor", style = MaterialTheme.typography.bodyMedium, color = token.teksUtama)
+                        Switch(checked = glimmerKantor, onCheckedChange = { glimmerKantor = it })
+                    }
+                    OutlinedTextField(
+                        value = glimmerUrl,
+                        onValueChange = { glimmerUrl = it },
+                        singleLine = true,
+                        label = { Text("URL Endpoint Glimmer") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = glimmerModel,
+                        onValueChange = { glimmerModel = it },
+                        singleLine = true,
+                        label = { Text("Model Lokal") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = relayUrl,
+                        onValueChange = { relayUrl = it },
+                        singleLine = true,
+                        label = { Text("URL Pairing Relay Linux E2EE (#k=...)") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    TombolUtamaMuse(
+                        teks = "Simpan Konfigurasi Lanjutan",
+                        saatKlik = {
+                            viewModel.simpanPengaturanLanjutan(
+                                autoHandoffKuota = autoHandoff,
+                                webdav = KonfigurasiWebDav(wdUrl.isNotBlank(), wdUrl, wdUser, wdPass),
+                                glimmerLokal = KonfigurasiGlimmerLokal(glimmerAktif, glimmerUrl, glimmerModel, "", glimmerKantor),
+                                urlRelayLinux = relayUrl,
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TombolSekunderMuse(
+                            teks = "Tes Glimmer",
+                            saatKlik = {
+                                viewModel.tesGlimmerLokal(
+                                    KonfigurasiGlimmerLokal(glimmerAktif, glimmerUrl, glimmerModel, "", glimmerKantor),
+                                )
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        TombolSekunderMuse(
+                            teks = "Cek Relay",
+                            saatKlik = { viewModel.cekRelayLinux(relayUrl) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    TombolSekunderMuse(
+                        teks = "Relay: Buka Akun Siap Video",
+                        aktif = relayUrl.isNotBlank(),
+                        saatKlik = { viewModel.switchVideoRelayLinux(relayUrl) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    TombolSekunderMuse(
+                        teks = "Ekspor CSV Tren Kuota 14 Hari",
+                        saatKlik = { peluncurBuatCsv.launch("tren_kuota_14_hari.csv") },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }

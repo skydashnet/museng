@@ -202,13 +202,34 @@ fun ingatBentukGelembungBicara(
     }
 }
 
+object CachePolaMangaController {
+    internal var onTrim: ((Boolean) -> Unit)? = null
+    fun bersihkanCacheMemori(hapusSemua: Boolean) {
+        onTrim?.invoke(hapusSemua)
+    }
+}
+
 private object CachePolaManga {
-    private val cacheArsir = LruCache<String, ShaderBrush>(16)
-    private val cacheHalftone = LruCache<String, ShaderBrush>(16)
-    private val cacheAvatar = LruCache<String, ImageBitmap>(24)
+    private val cacheArsir = LruCache<String, ShaderBrush>(10)
+    private val cacheHalftone = LruCache<String, ShaderBrush>(10)
+    private val cacheAvatar = LruCache<String, ImageBitmap>(12)
+
+    init {
+        CachePolaMangaController.onTrim = { hapusSemua ->
+            if (hapusSemua) {
+                cacheAvatar.evictAll()
+                cacheArsir.evictAll()
+                cacheHalftone.evictAll()
+            } else {
+                cacheAvatar.trimToSize(4)
+                cacheArsir.trimToSize(4)
+                cacheHalftone.trimToSize(4)
+            }
+        }
+    }
 
     fun ambilAvatarTerskala(path: String, stampModif: Long, targetPx: Int): ImageBitmap? {
-        val targetAman = targetPx.coerceIn(96, 256)
+        val targetAman = targetPx.coerceIn(72, 160)
         val kunci = "$path:$stampModif:$targetAman"
         cacheAvatar.get(kunci)?.let { return it }
 

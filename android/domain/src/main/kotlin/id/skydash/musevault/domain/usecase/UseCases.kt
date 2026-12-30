@@ -126,6 +126,18 @@ class KelolaPengaturanUseCase(
         return pengelolaPengaturan.ubahNamaPemberiMisi(bersih)
     }
 
+    suspend fun simpanPengaturanLanjutan(
+        autoHandoffKuota: Boolean,
+        webdav: id.skydash.musevault.domain.model.KonfigurasiWebDav,
+        glimmerLokal: id.skydash.musevault.domain.model.KonfigurasiGlimmerLokal,
+        urlRelayLinux: String,
+    ): Hasil<Unit> = pengelolaPengaturan.simpanPengaturanLanjutan(
+        autoHandoffKuota = autoHandoffKuota,
+        webdav = webdav,
+        glimmerLokal = glimmerLokal,
+        urlRelayLinux = urlRelayLinux.trim(),
+    )
+
     suspend fun aturPin(pin: String): Hasil<Unit> {
         if (!pin.matches(Regex("^\\d{4,6}$"))) {
             return Hasil.Gagal(KesalahanAplikasi.Validasi("PIN harus terdiri dari 4 sampai 6 digit angka."))

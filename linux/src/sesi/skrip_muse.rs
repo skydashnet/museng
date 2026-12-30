@@ -219,15 +219,29 @@ pub const SKRIP_CEK_SESI_DOKUMEN: &str = r#"
             var extraRemainingToken = '';
             if (topupVal || (typeof topupTot === 'number' && topupTot > 0)) {
                 extraLabel = (typeof s.topupRowLabel === 'string' && s.topupRowLabel.trim()) || 'Extra';
-                if (typeof topupTot === 'number' && topupTot > 0 && typeof topupBal === 'number') {
-                    extraUsedPercent = Math.max(0, Math.min(100, Math.round(((topupTot - topupBal) / topupTot) * 100)));
+                var mTok = topupVal ? topupVal.match(/([\d.,]+)\s*([kmb])/i) : null;
+                var mp = topupVal ? topupVal.match(/(\d{1,3})\s*%/) : null;
+                if (mp) extraUsedPercent = Math.max(0, Math.min(100, parseInt(mp[1], 10)));
+                if (mTok) {
+                    var nUi = parseFloat(mTok[1].replace(/,/g, ''));
+                    var uUi = mTok[2].toUpperCase();
+                    var mulUi = uUi === 'B' ? 1000000000 : uUi === 'M' ? 1000000 : 1000;
+                    if (Number.isFinite(nUi) && nUi >= 0) {
+                        var remUi = nUi * mulUi;
+                        extraRemainingToken = formatTokenPendek(remUi);
+                        var totUi = (extraUsedPercent !== null && extraUsedPercent > 0 && extraUsedPercent < 100)
+                            ? remUi / ((100 - extraUsedPercent) / 100)
+                            : remUi;
+                        extraTotalToken = formatTokenPendek(totUi);
+                    }
+                } else if (typeof topupTot === 'number' && topupTot > 0 && typeof topupBal === 'number') {
+                    if (extraUsedPercent === null) {
+                        extraUsedPercent = Math.max(0, Math.min(100, Math.round(((topupTot - topupBal) / topupTot) * 100)));
+                    }
                     if (topupTot >= 1000 || /token/i.test(topupVal)) {
                         extraTotalToken = formatTokenPendek(topupTot);
                         extraRemainingToken = formatTokenPendek(Math.max(0, topupBal));
                     }
-                } else if (topupVal) {
-                    var mp = topupVal.match(/(\d{1,3})\s*%/);
-                    if (mp) extraUsedPercent = Math.max(0, Math.min(100, parseInt(mp[1], 10)));
                 }
                 extraValue = topupVal || (extraUsedPercent !== null ? (extraUsedPercent + '% used') : '');
             }
@@ -553,24 +567,110 @@ pub const SKRIP_EKSTRAK_RESOURCE: &str = r#"
 
             var avatarImg = null;
             var imgs = document.querySelectorAll('img');
+            var skorTerbaik = 14;
             for (var j = 0; j < imgs.length; j++) {
                 var im = imgs[j];
                 var src = im.currentSrc || im.src || '';
-                if (!src || src.indexOf('logo') >= 0 || src.indexOf('.svg') >= 0) continue;
+                if (!src || src.indexOf('logo') >= 0 || src.indexOf('favicon') >= 0 || src.indexOf('.svg') >= 0) continue;
+                var alt = (im.alt || '').toLowerCase();
+                var cls = (typeof im.className === 'string' ? im.className : '').toLowerCase();
+                var isHostAvatar = /googleusercontent|fbcdn|gravatar|twimg|avatars\.|user_avatar|profile/i.test(src);
+                var isFileIcon = /\/file|icon|attachment|document|markdown|thumb|badge/i.test(src)
+                    || /^(md|pdf|doc|docx|txt|csv|json|zip|png|jpg)$/i.test(alt.trim());
+                if (!isHostAvatar && isFileIcon) continue;
                 var rect = im.getBoundingClientRect();
-                if (rect.width >= 28 && rect.width <= 180 && rect.top >= 0 && rect.top < 360) {
+                if (rect.width < 20 || rect.height < 20 || rect.width > 160 || rect.height > 160) continue;
+                if (rect.width === 0 || rect.height === 0) continue;
+                var rasio = rect.width / rect.height;
+                if (rasio < 0.75 || rasio > 1.35) continue;
+                var br = '';
+                try { br = (window.getComputedStyle(im).borderRadius || ''); } catch (_) {}
+                var bulatPenuh = br.indexOf('999') >= 0 || br.indexOf('50%') >= 0
+                    || (parseFloat(br) >= rect.width * 0.42);
+                var skor = 0;
+                if (isHostAvatar) skor += 50;
+                if (alt.indexOf('avatar') >= 0 || alt.indexOf('profile') >= 0 || cls.indexOf('avatar') >= 0) skor += 30;
+                if (bulatPenuh) skor += 18;
+                if (rect.top >= 0 && rect.top < 200) skor += 8;
+                if (rect.left >= 0 && rect.left < 340 && rect.top > 400) skor += 10;
+                if (skor > skorTerbaik) {
+                    skorTerbaik = skor;
                     avatarImg = im;
-                    break;
                 }
             }
             var avatarUrl = avatarImg ? (avatarImg.currentSrc || avatarImg.src || '') : '';
+
+            var teksAll = document.body ? (document.body.innerText || '') : '';
+            var limitVideoAktif = false;
+            var infoLimitVideo = '';
+            var reVideo = /(video\s+(?:generation\s+)?limit|7[- ]?day\s+video|weekly\s+video\s+limit|reached\s+your\s+video|limit\s+(?:pembuatan\s+|generasi\s+)?video|batas\s+(?:pembuatan\s+|generasi\s+)?video|kuota\s+video\s+habis|视频生成.{0,8}(?:限制|上限|用完)|7\s*天.{0,6}视频|비디오\s*생성\s*(?:한도|제한)|7일.{0,6}비디오)/i;
+            var barisAll = teksAll.split('\n');
+            for (var bi = 0; bi < barisAll.length && bi < 400; bi++) {
+                var bt = barisAll[bi].trim();
+                if (bt && bt.length <= 220 && reVideo.test(bt)) {
+                    limitVideoAktif = true;
+                    infoLimitVideo = bt.slice(0, 120);
+                    break;
+                }
+            }
+
+            var jumlahTugasTerjadwal = 0;
+            var mTasks = teksAll.match(/(?:scheduled\s+tasks?|upcoming|goals?)[^\n]{0,20}(\d{1,3})/i);
+            if (mTasks) jumlahTugasTerjadwal = parseInt(mTasks[1], 10) || 0;
+
+            var konektorList = [];
+            var kamusKonektor = ['WhatsApp', 'Gmail', 'Google Calendar', 'Instagram', 'Slack', 'Shopify', 'Stripe', 'Notion', 'Canva', 'Zoom', 'DoorDash', 'Grubhub', 'Uber Eats'];
+            for (var ki = 0; ki < kamusKonektor.length; ki++) {
+                var namaK = kamusKonektor[ki];
+                if (teksAll.indexOf(namaK) >= 0) konektorList.push(namaK);
+            }
+
+            var izinTerdeteksi = '';
+            if (/always\s+allow|selalu\s+izinkan/i.test(teksAll)) izinTerdeteksi = 'Always allow';
+            else if (/always\s+ask|selalu\s+tanya/i.test(teksAll)) izinTerdeteksi = 'Always ask';
+
+            var interestsIklanAktif = null;
+            var switches = document.querySelectorAll('[role="switch"], input[type="checkbox"]');
+            for (var si = 0; si < switches.length; si++) {
+                var sw = switches[si];
+                var wadahSw = sw.closest('label, section, div');
+                var teksSw = wadahSw ? (wadahSw.innerText || '') : '';
+                if (/interests/i.test(teksSw) && /ads?|iklan|personaliz/i.test(teksSw)) {
+                    var ac = sw.getAttribute('aria-checked');
+                    if (ac === 'true' || sw.checked === true) interestsIklanAktif = true;
+                    else if (ac === 'false' || sw.checked === false) interestsIklanAktif = false;
+                    break;
+                }
+            }
+
+            var mediaTerakhirUrl = '';
+            var refSet = window.__museRefUploadSet || {};
+            var mediaEls = document.querySelectorAll('video source, video, img');
+            for (var mi = mediaEls.length - 1; mi >= 0; mi--) {
+                var me = mediaEls[mi];
+                var msrc = me.currentSrc || me.src || '';
+                if (!msrc || msrc.indexOf('http') !== 0 || refSet[msrc]) continue;
+                if (me.tagName === 'IMG') {
+                    if (/avatar|profile|logo|favicon|\.svg|googleusercontent|fbcdn|gravatar/i.test(msrc)) continue;
+                    var mr = me.getBoundingClientRect();
+                    if (mr.width < 180 || mr.height < 140) continue;
+                }
+                mediaTerakhirUrl = msrc.slice(0, 512);
+                break;
+            }
 
             var metaObj = {
                 idVm: idVm, tipeVm: tipeVm, statusVm: statusVm, labelPlan: labelPlan,
                 nilaiKuotaPlan: nilaiKuotaPlan, persenKuotaMingguan: persen, infoReset: infoReset,
                 labelEkstra: labelEkstra, infoEkstra: infoEkstra, persenKuotaEkstra: persenEkstra,
                 totalTokenEkstra: totalTokenEkstra, sisaTokenEkstra: sisaTokenEkstra,
-                statusAuth: authSt, avatarUrl: avatarUrl
+                statusAuth: authSt, avatarUrl: avatarUrl,
+                limitVideoAktif: limitVideoAktif, infoLimitVideo: infoLimitVideo,
+                jumlahTugasTerjadwal: jumlahTugasTerjadwal,
+                daftarKonektorTerdeteksi: konektorList,
+                izinTerdeteksi: izinTerdeteksi,
+                interestsIklanAktif: interestsIklanAktif,
+                mediaTerakhirUrl: mediaTerakhirUrl
             };
             var hash = JSON.stringify(metaObj);
             if (hash !== __terakhirHash && window.MuseUnduhBridge) {
@@ -611,6 +711,127 @@ pub const SKRIP_EKSTRAK_RESOURCE: &str = r#"
     window.__museKirimSync = bacaMeta;
     setTimeout(bacaMeta, 1400);
     setInterval(bacaMeta, 4500);
+})();
+"#;
+
+pub const SKRIP_GUARD_COMPOSER_DAN_SCROLL: &str = r#"
+(function() {
+    if (window.__museGuardsTerpasang) return;
+    window.__museGuardsTerpasang = true;
+    window.__museRefUploadSet = window.__museRefUploadSet || {};
+
+    // 1. Reading-History Scroll Guard: cegah auto-scroll paksa saat user sedang membaca ke atas
+    var scrollAsli = Element.prototype.scrollIntoView;
+    var interaksiTerakhirAt = 0;
+    document.addEventListener('pointerdown', function() { interaksiTerakhirAt = Date.now(); }, true);
+    document.addEventListener('keydown', function() { interaksiTerakhirAt = Date.now(); }, true);
+
+    function apakahUserMembacaAtas(el) {
+        var cur = el ? el.parentElement : null;
+        while (cur && cur !== document.documentElement) {
+            if (cur.scrollHeight > cur.clientHeight + 120) {
+                var jarakBawah = cur.scrollHeight - cur.scrollTop - cur.clientHeight;
+                if (jarakBawah > 140) return true;
+            }
+            cur = cur.parentElement;
+        }
+        return false;
+    }
+
+    if (typeof scrollAsli === 'function') {
+        Element.prototype.scrollIntoView = function() {
+            var baruKlik = (Date.now() - interaksiTerakhirAt) < 400;
+            if (!baruKlik && apakahUserMembacaAtas(this)) {
+                return;
+            }
+            return scrollAsli.apply(this, arguments);
+        };
+    }
+
+    // 2. Composer Guard (batas 8 MiB + pra-kompresi multi-gambar + isolasi referensi upload)
+    var BATAS_BYTE = 8 * 1024 * 1024;
+    function tampilkanAlertGuard(pesan) {
+        var id = '__muse_guard_toast';
+        var el = document.getElementById(id);
+        if (!el) {
+            el = document.createElement('div');
+            el.id = id;
+            el.style.cssText = 'position:fixed;bottom:76px;left:50%;transform:translateX(-50%);z-index:2147483646;background:#0B0B0E;color:#F5F0E4;border:2px solid #C81E27;padding:8px 14px;font:700 12px system-ui,sans-serif;box-shadow:3px 3px 0 #C81E27;';
+            (document.body || document.documentElement).appendChild(el);
+        }
+        el.textContent = pesan;
+        el.style.display = 'block';
+        clearTimeout(el.__t);
+        el.__t = setTimeout(function() { el.style.display = 'none'; }, 4200);
+    }
+
+    function kompresGambar(file) {
+        return new Promise(function(resolve) {
+            if (!file.type || file.type.indexOf('image/') !== 0 || file.size < 400 * 1024) {
+                resolve(file);
+                return;
+            }
+            var url = URL.createObjectURL(file);
+            var img = new Image();
+            img.onload = function() {
+                URL.revokeObjectURL(url);
+                var maks = 1600;
+                var w = img.naturalWidth || 1000;
+                var h = img.naturalHeight || 1000;
+                var skala = Math.min(1, maks / Math.max(w, h));
+                var c = document.createElement('canvas');
+                c.width = Math.max(1, Math.round(w * skala));
+                c.height = Math.max(1, Math.round(h * skala));
+                c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+                c.toBlob(function(blob) {
+                    if (blob && blob.size < file.size) {
+                        resolve(new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' }));
+                    } else {
+                        resolve(file);
+                    }
+                }, 'image/jpeg', 0.80);
+            };
+            img.onerror = function() { URL.revokeObjectURL(url); resolve(file); };
+            img.src = url;
+        });
+    }
+
+    document.addEventListener('change', function(ev) {
+        var inp = ev.target;
+        if (!inp || inp.tagName !== 'INPUT' || inp.type !== 'file' || inp.__museLewatGuard) return;
+        var files = Array.prototype.slice.call(inp.files || []);
+        if (files.length === 0) return;
+        var total = files.reduce(function(s, f) { return s + (f.size || 0); }, 0);
+        for (var ri = 0; ri < files.length; ri++) {
+            window.__museRefUploadSet['name:' + files[ri].name] = true;
+        }
+        if (total <= BATAS_BYTE) return;
+
+        ev.preventDefault();
+        ev.stopPropagation();
+        ev.stopImmediatePropagation();
+        tampilkanAlertGuard('Mengompres gambar agar di bawah batas 8 MiB Muse...');
+
+        Promise.all(files.map(kompresGambar)).then(function(hasil) {
+            var totalBaru = hasil.reduce(function(s, f) { return s + (f.size || 0); }, 0);
+            if (totalBaru > BATAS_BYTE) {
+                inp.value = '';
+                tampilkanAlertGuard('Upload ditolak: total ' + (totalBaru / (1024 * 1024)).toFixed(1) + ' MiB melebihi batas 8 MiB.');
+                return;
+            }
+            try {
+                var dt = new DataTransfer();
+                for (var i = 0; i < hasil.length; i++) dt.items.add(hasil[i]);
+                inp.files = dt.files;
+                inp.__museLewatGuard = true;
+                inp.dispatchEvent(new Event('change', { bubbles: true }));
+                setTimeout(function() { inp.__museLewatGuard = false; }, 120);
+                tampilkanAlertGuard('Gambar dikompres jadi ' + (totalBaru / (1024 * 1024)).toFixed(1) + ' MiB (siap kirim).');
+            } catch (_) {
+                tampilkanAlertGuard('Upload terlalu besar (>8 MiB). Kurangi ukuran file.');
+            }
+        });
+    }, true);
 })();
 "#;
 

@@ -45,6 +45,7 @@ data class PesanKantor(
     val tipe: TipePesanKantor = TipePesanKantor.DISKUSI,
     val waktuMillis: Long = 0L,
     val gagal: Boolean = false,
+    val daftarMediaUrl: List<String> = emptyList(),
 )
 
 data class MisiKantor(

@@ -5,10 +5,14 @@ import id.skydash.musevault.core.KesalahanAplikasi
 import id.skydash.musevault.data.keamanan.KriptoCadangan
 import id.skydash.musevault.data.keamanan.PenyimpanTerenkripsi
 import id.skydash.musevault.data.model.BrankasAkunDto
+import id.skydash.musevault.data.model.GlimmerLokalDto
 import id.skydash.musevault.data.model.PengaturanDto
+import id.skydash.musevault.data.model.WebDavDto
 import id.skydash.musevault.data.model.toDomain
 import id.skydash.musevault.data.model.toDto
 import id.skydash.musevault.domain.model.AkunMuse
+import id.skydash.musevault.domain.model.KonfigurasiGlimmerLokal
+import id.skydash.musevault.domain.model.KonfigurasiWebDav
 import id.skydash.musevault.domain.model.ModeTema
 import id.skydash.musevault.domain.model.PengaturanAplikasi
 import id.skydash.musevault.domain.repository.GudangAkun
@@ -184,6 +188,40 @@ class GudangAkunLokal(
         }.fold(
             onSuccess = { Hasil.Sukses(Unit) },
             onFailure = { Hasil.Gagal(KesalahanAplikasi.Penyimpanan("Gagal menyimpan nama Boss kantor.")) },
+        )
+    }
+
+    override suspend fun simpanPengaturanLanjutan(
+        autoHandoffKuota: Boolean,
+        webdav: KonfigurasiWebDav,
+        glimmerLokal: KonfigurasiGlimmerLokal,
+        urlRelayLinux: String,
+    ): Hasil<Unit> = mutexPengaturan.withLock {
+        runCatching {
+            val dtoSaatIni = bacaPengaturanMentah()
+            simpanPengaturanMentah(
+                dtoSaatIni.copy(
+                    autoHandoffKuota = autoHandoffKuota,
+                    webdav = WebDavDto(
+                        aktif = webdav.aktif,
+                        urlEndpoint = webdav.urlEndpoint.trim(),
+                        namaPengguna = webdav.namaPengguna.trim(),
+                        kataSandi = webdav.kataSandi,
+                        namaFile = webdav.namaFile.trim().ifBlank { "skymuse_backup.musebak" },
+                    ),
+                    glimmerLokal = GlimmerLokalDto(
+                        aktif = glimmerLokal.aktif,
+                        urlBase = glimmerLokal.urlBase.trim().ifBlank { "http://127.0.0.1:8080/v1" },
+                        namaModel = glimmerLokal.namaModel.trim().ifBlank { "Muse-Glimmer-1.5-30B" },
+                        apiKey = glimmerLokal.apiKey,
+                        gunakanDiKantor = glimmerLokal.gunakanDiKantor,
+                    ),
+                    urlRelayLinux = urlRelayLinux.trim(),
+                ),
+            )
+        }.fold(
+            onSuccess = { Hasil.Sukses(Unit) },
+            onFailure = { Hasil.Gagal(KesalahanAplikasi.Penyimpanan("Gagal menyimpan konfigurasi lanjutan.")) },
         )
     }
 

@@ -7,10 +7,12 @@ use chrono::{Duration, Local};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::inti::fitur_muse::bangun_csv_tren_kuota;
+use crate::inti::format_kuota::ringkasan_token_ekstra;
 use crate::inti::kripto;
 use crate::inti::model::{
     AkunMuse, AktivitasHarian, CatatanAutoApprove, InfoResourceMuse, KategoriSkill, MisiKantor,
-    PengaturanAplikasi, PeranKantor, SkillKantor, StatusMisiKantor,
+    PengaturanAplikasi, PeranKantor, SkillKantor, SnapshotKuotaHarian, StatusMisiKantor,
 };
 use crate::inti::pengurai::normalisasi_url_awal;
 
@@ -43,6 +45,12 @@ struct DaftarSkillFile {
 #[serde(rename_all = "camelCase", default)]
 struct DaftarMisiFile {
     daftar: Vec<MisiKantor>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct TrenKuotaFile {
+    daftar: Vec<SnapshotKuotaHarian>,
 }
 
 #[derive(Debug, Clone)]
@@ -263,7 +271,28 @@ impl PenyimpanBrankas {
             if terbaru.sisa_token_ekstra.is_empty() {
                 terbaru.sisa_token_ekstra = lama.sisa_token_ekstra.clone();
             }
+            if terbaru.info_limit_video.is_empty() && !terbaru.limit_video_aktif {
+                terbaru.limit_video_aktif = lama.limit_video_aktif;
+                terbaru.info_limit_video = lama.info_limit_video.clone();
+                terbaru.reset_limit_video_millis = lama.reset_limit_video_millis;
+            }
+            if terbaru.jumlah_tugas_terjadwal <= 0 {
+                terbaru.jumlah_tugas_terjadwal = lama.jumlah_tugas_terjadwal;
+            }
+            if terbaru.daftar_konektor_terdeteksi.is_empty() {
+                terbaru.daftar_konektor_terdeteksi = lama.daftar_konektor_terdeteksi.clone();
+            }
+            if terbaru.izin_terdeteksi.is_empty() {
+                terbaru.izin_terdeteksi = lama.izin_terdeteksi.clone();
+            }
+            if terbaru.interests_iklan_aktif.is_none() {
+                terbaru.interests_iklan_aktif = lama.interests_iklan_aktif;
+            }
+            if terbaru.media_terakhir_url.is_empty() {
+                terbaru.media_terakhir_url = lama.media_terakhir_url.clone();
+            }
         }
+        let untuk_tren = terbaru.clone();
         if let Some(data_url) = avatar_data_url {
             if let Some(path_str) = self.simpan_avatar_data_url(&terbaru.id_akun, data_url) {
                 terbaru.path_avatar_lokal = path_str;
@@ -271,12 +300,110 @@ impl PenyimpanBrankas {
         }
         peta.insert(terbaru.id_akun.clone(), terbaru);
         let _ = self.tulis_json("resource.json", &PetaResourceFile { daftar: peta });
+        if untuk_tren.persen_kuota_mingguan >= 0 || untuk_tren.persen_kuota_ekstra >= 0 {
+            let alias = self
+                .muat_semua_akun()
+                .into_iter()
+                .find(|a| a.id == untuk_tren.id_akun)
+                .map(|a| a.alias)
+                .unwrap_or_else(|| "Akun".to_string());
+            self.catat_snapshot_kuota_harian(&alias, &untuk_tren);
+        }
+    }
+
+    pub fn catat_snapshot_kuota_harian(&self, nama_akun: &str, info: &InfoResourceMuse) {
+        let hari_ini = Local::now().format("%Y-%m-%d").to_string();
+        let batas_hari = (Local::now() - Duration::days(13))
+            .format("%Y-%m-%d")
+            .to_string();
+        let ekstra = ringkasan_token_ekstra(
+            &info.total_token_ekstra,
+            &info.sisa_token_ekstra,
+            &info.info_ekstra,
+            info.persen_kuota_ekstra,
+        );
+        let entri = SnapshotKuotaHarian {
+            tanggal_iso: hari_ini.clone(),
+            id_akun: info.id_akun.clone(),
+            nama_akun: nama_akun.to_string(),
+            persen_mingguan: info.persen_kuota_mingguan.clamp(-1, 100),
+            persen_ekstra_sisa: ekstra.as_ref().map(|e| e.persen_sisa).unwrap_or(-1),
+            sisa_token_teks: ekstra
+                .as_ref()
+                .map(|e| e.sisa_teks.clone())
+                .unwrap_or_default(),
+            limit_video_aktif: info.limit_video_aktif,
+        };
+        let mut file = self.baca_json::<TrenKuotaFile>("tren_kuota.json");
+        file.daftar
+            .retain(|s| s.tanggal_iso >= batas_hari && !(s.tanggal_iso == hari_ini && s.id_akun == info.id_akun));
+        file.daftar.push(entri);
+        file.daftar
+            .sort_by(|a, b| a.tanggal_iso.cmp(&b.tanggal_iso).then(a.nama_akun.cmp(&b.nama_akun)));
+        if file.daftar.len() > 280 {
+            let buang = file.daftar.len() - 280;
+            file.daftar.drain(0..buang);
+        }
+        let _ = self.tulis_json("tren_kuota.json", &file);
+    }
+
+    pub fn muat_tren_kuota_14_hari(&self) -> Vec<SnapshotKuotaHarian> {
+        let batas_hari = (Local::now() - Duration::days(13))
+            .format("%Y-%m-%d")
+            .to_string();
+        self.baca_json::<TrenKuotaFile>("tren_kuota.json")
+            .daftar
+            .into_iter()
+            .filter(|s| s.tanggal_iso >= batas_hari)
+            .collect()
+    }
+
+    pub fn ekspor_tren_csv(&self, path: &Path) -> Result<usize, String> {
+        let daftar = self.muat_tren_kuota_14_hari();
+        let csv = bangun_csv_tren_kuota(&daftar);
+        fs::write(path, csv).map_err(|e| format!("Gagal menyimpan CSV tren: {e}"))?;
+        Ok(daftar.len())
+    }
+
+    pub fn ekspor_tren_json(&self, path: &Path) -> Result<usize, String> {
+        let daftar = self.muat_tren_kuota_14_hari();
+        let json = serde_json::to_string_pretty(&TrenKuotaFile {
+            daftar: daftar.clone(),
+        })
+        .map_err(|e| format!("Gagal serialisasi JSON tren: {e}"))?;
+        fs::write(path, json).map_err(|e| format!("Gagal menyimpan JSON tren: {e}"))?;
+        Ok(daftar.len())
     }
 
     fn simpan_avatar_data_url(&self, id_akun: &str, data_url: &str) -> Option<String> {
         let (_, body) = data_url.split_once(",")?;
         let bytes = B64.decode(body.trim()).ok()?;
-        if bytes.is_empty() || bytes.len() > 600_000 {
+        self.simpan_avatar_bytes_internal(id_akun, &bytes)
+    }
+
+    pub fn simpan_avatar_bytes(&self, id_akun: &str, bytes: &[u8]) -> Option<String> {
+        let path_str = self.simpan_avatar_bytes_internal(id_akun, bytes)?;
+        let mut peta = self.muat_semua_resource();
+        let entry = peta.entry(id_akun.to_string()).or_insert_with(|| InfoResourceMuse {
+            id_akun: id_akun.to_string(),
+            persen_kuota_mingguan: -1,
+            persen_kuota_ekstra: -1,
+            ..Default::default()
+        });
+        entry.path_avatar_lokal = path_str.clone();
+        let _ = self.tulis_json("resource.json", &PetaResourceFile { daftar: peta });
+        Some(path_str)
+    }
+
+    fn simpan_avatar_bytes_internal(&self, id_akun: &str, bytes: &[u8]) -> Option<String> {
+        if bytes.len() < 16 || bytes.len() > 600_000 {
+            return None;
+        }
+        let valid_img = bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+            || bytes.starts_with(b"\xFF\xD8\xFF")
+            || bytes.starts_with(b"GIF8")
+            || (bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP");
+        if !valid_img {
             return None;
         }
         let bersih: String = id_akun
@@ -284,7 +411,7 @@ impl PenyimpanBrankas {
             .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
             .take(36)
             .collect();
-        let file = self.dir_avatar().join(format!("avatar_{bersih}.png"));
+        let file = self.dir_avatar().join(format!("avatar_{bersih}.img"));
         fs::write(&file, bytes).ok()?;
         Some(file.to_string_lossy().into_owned())
     }
@@ -405,7 +532,7 @@ impl PenyimpanBrankas {
         let _ = self.tulis_json("riwayat_misi.json", &DaftarMisiFile { daftar });
     }
 
-    pub fn ekspor_cadangan_terenkripsi(&self, path: &Path, kata_sandi: &str) -> Result<usize, String> {
+    pub fn ekspor_cadangan_bytes(&self, kata_sandi: &str) -> Result<(Vec<u8>, usize), String> {
         if kata_sandi.len() < 4 {
             return Err("Kata sandi cadangan minimal 4 karakter.".to_string());
         }
@@ -416,18 +543,16 @@ impl PenyimpanBrankas {
         })
         .map_err(|e| format!("Gagal serialisasi akun: {e}"))?;
         let terenkripsi = kripto::enkripsi_cadangan(&teks_json, kata_sandi)?;
-        fs::write(path, terenkripsi).map_err(|e| format!("Gagal menyimpan file cadangan: {e}"))?;
-        Ok(akun.len())
+        Ok((terenkripsi, akun.len()))
     }
 
-    pub fn impor_cadangan_terenkripsi(
+    pub fn impor_cadangan_bytes(
         &self,
-        path: &Path,
+        bytes: &[u8],
         kata_sandi: &str,
         gabung: bool,
     ) -> Result<usize, String> {
-        let bytes = fs::read(path).map_err(|e| format!("Gagal membaca file cadangan: {e}"))?;
-        let teks = kripto::dekripsi_cadangan(&bytes, kata_sandi)?;
+        let teks = kripto::dekripsi_cadangan(bytes, kata_sandi)?;
         let impor: BrankasAkunFile =
             serde_json::from_str(&teks).map_err(|_| "Isi cadangan tidak valid.".to_string())?;
         let jumlah = impor.daftar_akun.len();
@@ -448,6 +573,22 @@ impl PenyimpanBrankas {
         };
         self.simpan_semua_akun(&akhir)?;
         Ok(jumlah)
+    }
+
+    pub fn ekspor_cadangan_terenkripsi(&self, path: &Path, kata_sandi: &str) -> Result<usize, String> {
+        let (terenkripsi, jumlah) = self.ekspor_cadangan_bytes(kata_sandi)?;
+        fs::write(path, terenkripsi).map_err(|e| format!("Gagal menyimpan file cadangan: {e}"))?;
+        Ok(jumlah)
+    }
+
+    pub fn impor_cadangan_terenkripsi(
+        &self,
+        path: &Path,
+        kata_sandi: &str,
+        gabung: bool,
+    ) -> Result<usize, String> {
+        let bytes = fs::read(path).map_err(|e| format!("Gagal membaca file cadangan: {e}"))?;
+        self.impor_cadangan_bytes(&bytes, kata_sandi, gabung)
     }
 }
 

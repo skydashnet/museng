@@ -5,7 +5,9 @@ import id.skydash.musevault.core.PeranKantor
 import id.skydash.musevault.core.WarnaPenandaAkun
 import id.skydash.musevault.domain.model.AkunMuse
 import id.skydash.musevault.domain.model.JenisProxy
+import id.skydash.musevault.domain.model.KonfigurasiGlimmerLokal
 import id.skydash.musevault.domain.model.KonfigurasiProxy
+import id.skydash.musevault.domain.model.KonfigurasiWebDav
 import id.skydash.musevault.domain.model.ModeAutoApprove
 import id.skydash.musevault.domain.model.ModePeramban
 import id.skydash.musevault.domain.model.ModeTema
@@ -48,11 +50,33 @@ data class BrankasAkunDto(
 )
 
 @Serializable
+data class WebDavDto(
+    val aktif: Boolean = false,
+    val urlEndpoint: String = "",
+    val namaPengguna: String = "",
+    val kataSandi: String = "",
+    val namaFile: String = "skymuse_backup.musebak",
+)
+
+@Serializable
+data class GlimmerLokalDto(
+    val aktif: Boolean = false,
+    val urlBase: String = "http://127.0.0.1:8080/v1",
+    val namaModel: String = "Muse-Glimmer-1.5-30B",
+    val apiKey: String = "",
+    val gunakanDiKantor: Boolean = false,
+)
+
+@Serializable
 data class PengaturanDto(
     val modeTema: String = ModeTema.SISTEM.name,
     val pinHash: String? = null,
     val pinSalt: String? = null,
     val namaPemberiMisi: String = "Boss",
+    val autoHandoffKuota: Boolean = true,
+    val webdav: WebDavDto = WebDavDto(),
+    val glimmerLokal: GlimmerLokalDto = GlimmerLokalDto(),
+    val urlRelayLinux: String = "",
 )
 
 @Serializable
@@ -125,4 +149,20 @@ fun PengaturanDto.toDomain(): PengaturanAplikasi = PengaturanAplikasi(
     modeTema = runCatching { ModeTema.valueOf(modeTema) }.getOrDefault(ModeTema.SISTEM),
     pinAktif = !pinHash.isNullOrBlank() && !pinSalt.isNullOrBlank(),
     namaPemberiMisi = namaPemberiMisi.trim().ifBlank { "Boss" },
+    autoHandoffKuota = autoHandoffKuota,
+    webdav = KonfigurasiWebDav(
+        aktif = webdav.aktif,
+        urlEndpoint = webdav.urlEndpoint,
+        namaPengguna = webdav.namaPengguna,
+        kataSandi = webdav.kataSandi,
+        namaFile = webdav.namaFile.ifBlank { "skymuse_backup.musebak" },
+    ),
+    glimmerLokal = KonfigurasiGlimmerLokal(
+        aktif = glimmerLokal.aktif,
+        urlBase = glimmerLokal.urlBase.ifBlank { "http://127.0.0.1:8080/v1" },
+        namaModel = glimmerLokal.namaModel.ifBlank { "Muse-Glimmer-1.5-30B" },
+        apiKey = glimmerLokal.apiKey,
+        gunakanDiKantor = glimmerLokal.gunakanDiKantor,
+    ),
+    urlRelayLinux = urlRelayLinux,
 )
